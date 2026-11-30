@@ -24,7 +24,7 @@
 
 ## 功能特性
 
-- **60fps 动态视频背景 + 可选落水转场**：通过同源 `/p3r-skin/loop.mp4`（默认 `assets/menu-loop-fv2-60fps-h264.mp4`，回退 `assets/menu-loop-h264.mp4`）在底层画布流畅播放循环背景；若在插件的 `assets/` 目录下放入可选开场视频（`menu-clean-4k60-h264.mp4` / `menu-clean-h264.mp4`，不随包分发），将在每次宿主启动后首次打开时自动播放一次落水入场并无缝衔接循环。
+- **60fps 动态视频背景 + 本地自选壁纸 / 视频**：默认通过同源 `/p3r-skin/loop.mp4`（`assets/menu-loop-fv2-60fps-h264.mp4`，回退 `assets/menu-loop-h264.mp4`）在底层画布流畅播放水下循环视频，并支持在设置面板中自由切换 **静态图片 / 动态视频** 及选择本地图片或本地视频作为自定义背景（仅保存在浏览器本地 `IndexedDB`，不上传、不写宿主机配置）；若在插件的 `assets/` 目录下放入可选开场视频（`menu-clean-4k60-h264.mp4` / `menu-clean-h264.mp4`，不随包分发），默认视频模式下将在每次宿主启动后首次打开时自动播放一次落水入场并无缝衔接循环。
 - **P3R Reload 零撞色视觉体系 & 出血水印**：全面对齐 P3R 原生视觉语言（纯白倾斜切角选中牌 × 钴蓝字色、水光青 `#3cf2ff` 开关与白底缓冲 `2px` 绯红饰线，零红蓝撞色）；支持侧栏/主区独立毛玻璃与深蓝护眼衬底、实时透明度（`0%–92%`）与模糊度（`0px–24px`）调节，以及可开关的出血 `RELOAD` 建筑水印。
 - **Codex 风格思考等级能量滑轨与 60fps 粒子引擎**：
   - 在思考等级弹窗内自动替换为 P3R 能量滑轨（隐藏重复的旧单选列表），支持点击档位丝滑滑行、拖动跟手微调与键盘方向键操作；**切换档位后弹窗保持展开**（点击外部或按 `Esc` 关闭），方便连续试档。
@@ -57,7 +57,7 @@ dsh plugin --profile web add dsh-p3r-ui
 
 或直接安装 GitHub Release 预构建包（内置已构建的 `dist/p3r-skin.js`，免额外构建步骤）：
 ```sh
-dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.1.1.tgz
+dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.2.0.tgz
 ```
 
 安装完成后，请重启 DSH（macOS 桌面端使用 `Cmd + Q` 完全退出后重新打开，或重启 `dsh web`）以加载新增静态路由与注入脚本。
@@ -73,11 +73,11 @@ dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/re
 | 涉及能力 / 接口 | 用途 | 严格范围与安全限制 |
 |---|---|---|
 | `webServer`（`ctx.inject(['webServer'])`、`webserver/index-inject`、`tapIndex`） | 向 DSH 页面注入 `dist/p3r-skin.js` 并挂载 `/p3r-skin/*` 本地资源路由。 | 仅注入视觉皮肤脚本（`id: 'p3r-dsh-skin-inline'`）；构建与加载前都会校验脚本非空且不含 `</script` 标签逃逸。 |
-| 本地 HTTP 路由（`/p3r-skin/makoto-avatar.png`、`loop.mp4`、`intro.mp4`、`boot-state`、`wallet.json`） | 提供头像 PNG、背景视频流（支持 `Range`）、进程内一次性开场状态与只读余额 JSON。 | 所有接口首行执行 `rejectIfUntrusted(req, res, ctx)`：拒绝 `sec-fetch-site` 不是 `same-origin`/`none` 的浏览器请求（`cross-site` 与 `same-site` 均返回 `403`）、优先调用宿主 `connection.requestRejection(req)` 校验连接可信度，回退检查时仅允许环回主机（`localhost` / `127.0.0.1` / `::1`）。静态资源路径在启动时从固定相对位置解析，不拼接 URL 查询参数，不存在路径穿越风险。 |
+| 本地 HTTP 路由（`/p3r-skin/makoto-avatar.png`、`default-bg.png`、`loop.mp4`、`intro.mp4`、`boot-state`、`wallet.json`） | 提供头像 PNG、默认静态背景 PNG、背景视频流（支持 `Range`）、进程内一次性开场状态与只读余额 JSON。 | 所有接口首行执行 `rejectIfUntrusted(req, res, ctx)`：拒绝 `sec-fetch-site` 不是 `same-origin`/`none` 的浏览器请求（`cross-site` 与 `same-site` 均返回 `403`）、优先调用宿主 `connection.requestRejection(req)` 校验连接可信度，回退检查时仅允许环回主机（`localhost` / `127.0.0.1` / `::1`）。静态资源路径在启动时从固定相对位置解析，不拼接 URL 查询参数，不存在路径穿越风险。 |
 | `ctx.get('deepseekAccount')` *（可选）* | 为可拖拽 `current wallet` 挂件显示当前余额。 | 仅调用只读 `acct.getBalance(...)`（8 秒超时，12 秒内存缓存），仅向页面返回 `{ ok, source, currency, normalBalance, bonusBalance, totalBalance, updatedAt }` 数值汇总；**不读取也不透传** Token、Cookie、密钥或账单明细，不触发任何充值或扣费操作。 |
 | `./client` 桥接（`client/locale-bridge.js`，注入 `@deepseek-ai/dsh-client-locale`，可选延迟注入 `uiSession` + `modelDirectories`） | 让设置卡片实时跟随 DSH 界面语言，并将 P3R 思考等级滑轨接入原生 `ModelDirectory` 状态。 | 语言服务仅只读读取 `ctx.locale.getSnapshot().active`；思考等级桥接仅读取当前模型可选档位，并仅在用户显式点击/拖动滑轨时调用 `activeDirectory.select()` 提交目标档位；若宿主无 `modelDirectories` 服务则自动降级。 |
 | `$DSH_HOME/.dshw-usage.json` *（可选只读兜底）* | 当宿主未挂载 `deepseekAccount`（如独立 Web 调试）时读取数值余额。 | 仅以只读方式读取 `$DSH_HOME/.dshw-usage.json` 或 `$DSH_HOME/profiles/desktop/.dshw-usage.json` 中的有限数字字段 `lastBalance` 与 `todayUsage`，忽略其他字段。 |
-| 浏览器 `localStorage` & `sessionStorage` | 保存皮肤开关、透明度/模糊度滑块、水印/月相开关、组件拖拽坐标与当前会话开场状态。 | 使用键名：`p3r_dsh_desktop_skin_v2`（兼容读取 `v1`）、`p3r_dsh_widget_pos_v1`、`p3r_dsh_boot_id`、`p3r_dsh_intro_seen`。 |
+| 浏览器 `localStorage`、`sessionStorage` & `IndexedDB` | 保存皮肤开关、背景类型、透明度/模糊度滑块、水印/月相开关、组件拖拽坐标、当前会话开场状态及用户自选的本地壁纸/视频。 | 使用键名：`p3r_dsh_desktop_skin_v2`（兼容读取 `v1`）、`p3r_dsh_widget_pos_v1`、`p3r_dsh_boot_id`、`p3r_dsh_intro_seen`，以及本地浏览器 `IndexedDB` 库 `p3r_dsh_backdrop_v1`（仅在用户主动选择本地图片/视频时写入浏览器本地存储，不写宿主机文件）。 |
 
 ### 本插件明确**不会**做的事情
 
@@ -93,7 +93,9 @@ dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/re
 
 点击右上角 **结城理头像图标** 可展开 / 收起 `P3R // RELOAD` 设置卡片：
 
-- **启用动态视频背景**：总开关；关闭后立即恢复 DSH 原生外观与原生思考等级列表，无需重启。
+- **启用自定义背景**（副标题：*关闭后恢复应用默认外观*）：总开关；关闭后立即恢复 DSH 原生外观与原生思考等级列表，无需重启。点击左侧展开箭头可收拉背景来源子菜单：
+  - **背景类型（静态图片 / 动态视频）与本地文件选择器**：静态图片模式默认显示内置 `结城理落水 4K 静帧`（`/p3r-skin/default-bg.png`），动态视频模式默认播放 P3R 水下循环视频；均支持选择本地图片/视频并一键恢复默认。
+  - **预览与调整位置/大小**：选择新本地文件后自动弹出（也可随时点击子菜单按钮打开），支持等比视口预览、侧栏参考线、鼠标拖拽平移、滚轮/滑块缩放（`30%–300%`）与一键重置。
 - **会话区毛玻璃** / **主区深蓝护眼衬底**：控制中间对话区的透明毛玻璃与深蓝可读性衬底。
 - **左侧菜单毛玻璃** / **侧栏深蓝护眼衬底**：控制左侧导航栏的透明毛玻璃与深蓝衬底。
 - **P3R 按键/菜单动效** / **P3R 按键音效**：控制点击棱角光爆、思考等级粒子滑轨与 Web Audio 合成音效。
@@ -152,7 +154,7 @@ A **Persona 3 Reload (Makoto Yuki)** visual UI skin plugin for **DeepSeek Harnes
 
 ## Features
 
-- **60fps Video Backdrop + Optional Splash Intro**: Renders `/p3r-skin/loop.mp4` (`assets/menu-loop-fv2-60fps-h264.mp4` with fallback to `assets/menu-loop-h264.mp4`) into a hardware-decoded backdrop behind the DSH UI. Optional intro clips (`menu-clean-4k60-h264.mp4` / `menu-clean-h264.mp4`, not shipped) placed in `assets/` play once per host startup before transitioning into the loop.
+- **60fps Video Backdrop + Custom Local Wallpaper / Video**: Defaults to `/p3r-skin/loop.mp4` (`assets/menu-loop-fv2-60fps-h264.mp4` with fallback to `assets/menu-loop-h264.mp4`) and lets users switch between **Static Image** and **Dynamic Video** with a local file picker inside the control dock (stored strictly in local browser `IndexedDB`, never uploaded). Optional intro clips (`menu-clean-4k60-h264.mp4` / `menu-clean-h264.mp4`, not shipped) placed in `assets/` play once per host startup in default video mode before transitioning into the loop.
 - **Zero-Clash P3R Reload Design & Bleeding Watermark**: Pure-white slanted active plates × cobalt ink, luminous `#3cf2ff` aqua switches, white-buffered `2px` crimson hairlines, toggleable bleeding `RELOAD` watermark, plus independent frosted-glass opacity (`0%–92%`) and blur (`0–24px`) controls for main chat and sidebar panels.
 - **Codex-Style Thinking Effort Rail & 60fps Particle Engine**:
   - Replaces the redundant vertical effort radio list inside the Effort submenu with an interactive P3R energy rail supporting silky click-glide, 1:1 drag, and keyboard arrows; **keeps the popover open after switching** (dismiss via outside click or `Esc`).
@@ -183,7 +185,7 @@ dsh plugin --profile web add dsh-p3r-ui
 
 Or directly from the GitHub Release tarball (pre-built `dist/p3r-skin.js`, no build step required):
 ```sh
-dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.1.1.tgz
+dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.2.0.tgz
 ```
 
 Restart DSH (`Cmd + Q` and reopen on macOS Desktop, or restart `dsh web`) to activate the routes and runtime script.
@@ -196,7 +198,7 @@ Restart DSH (`Cmd + Q` and reopen on macOS Desktop, or restart `dsh web`) to act
   - `webServer` (`ctx.inject(['webServer'])`, `webserver/index-inject`, `tapIndex`) to inject `dist/p3r-skin.js` and mount local `/p3r-skin/*` routes protected by `rejectIfUntrusted(req, res, ctx)`.
   - Optional `ctx.get('deepseekAccount')` read-only `getBalance(...)` (8s timeout, 12s RAM cache) and optional read-only fallback `$DSH_HOME/.dshw-usage.json` (`lastBalance` / `todayUsage` numbers only) for the wallet HUD.
   - `./client` bridge (`client/locale-bridge.js`): read-only `@deepseek-ai/dsh-client-locale` language sync, plus optional lazy `ctx.inject(['uiSession', 'modelDirectories'])` that calls `activeDirectory.select()` strictly on explicit user interaction with the Thinking Effort rail.
-  - Browser `localStorage` / `sessionStorage` keys strictly for skin preferences, widget coordinates, and per-tab splash state.
+  - Browser `localStorage` / `sessionStorage` / `IndexedDB` (`p3r_dsh_backdrop_v1`) strictly for skin preferences, widget coordinates, per-tab splash state, and user-selected local image/video backdrops.
 - **Explicitly never done**: No agent tools, no prompt/session/workspace reading, no credential/token access, zero disk writes (`writeFile`), zero `child_process` spawning, and zero outbound network requests.
 
 ## Development & Build

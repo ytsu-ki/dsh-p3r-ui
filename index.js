@@ -409,6 +409,9 @@ export function apply(ctx) {
     const makotoAvatarPath = resolveFirstExisting([
       new URL('./assets/makoto-avatar.png', import.meta.url),
     ]);
+    const defaultBgPath = resolveFirstExisting([
+      new URL('./assets/default-bg.png', import.meta.url),
+    ]);
 
     const disposers = [];
     disposers.push(
@@ -418,6 +421,16 @@ export function apply(ctx) {
         handler: async (req, res) => {
           if (rejectIfUntrusted(req, res, ctx)) return;
           await servePng(req, res, makotoAvatarPath);
+        },
+      })
+    );
+    disposers.push(
+      scoped.webServer.register({
+        kind: 'exact',
+        path: '/p3r-skin/default-bg.png',
+        handler: async (req, res) => {
+          if (rejectIfUntrusted(req, res, ctx)) return;
+          await servePng(req, res, defaultBgPath);
         },
       })
     );

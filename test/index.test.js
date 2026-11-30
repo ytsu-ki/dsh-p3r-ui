@@ -192,6 +192,7 @@ test('apply mounts routes, handles boot-state, range mp4, png ETag, and cleans u
 
   assert.equal(host.routes.has('/p3r-skin/boot-state'), true);
   assert.equal(host.routes.has('/p3r-skin/makoto-avatar.png'), true);
+  assert.equal(host.routes.has('/p3r-skin/default-bg.png'), true);
   assert.equal(host.routes.has('/p3r-skin/loop.mp4'), true);
   assert.equal(host.routes.has('/p3r-skin/wallet.json'), true);
 
@@ -222,6 +223,21 @@ test('apply mounts routes, handles boot-state, range mp4, png ETag, and cleans u
   res = fakeRes();
   await host.routes.get('/p3r-skin/makoto-avatar.png')(
     { method: 'GET', headers: { host: 'localhost', 'if-none-match': etag } },
+    res
+  );
+  assert.equal(res.status, 304);
+
+  // Default static wallpaper PNG GET + 304 ETag
+  res = fakeRes();
+  await host.routes.get('/p3r-skin/default-bg.png')({ method: 'GET', headers: { host: 'localhost' } }, res);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['Content-Type'], 'image/png');
+  assert.ok(res.bodyBuffer().length > 10000);
+  const bgEtag = res.headers.ETag;
+
+  res = fakeRes();
+  await host.routes.get('/p3r-skin/default-bg.png')(
+    { method: 'GET', headers: { host: 'localhost', 'if-none-match': bgEtag } },
     res
   );
   assert.equal(res.status, 304);
@@ -594,4 +610,386 @@ test('client locale-bridge exposes optional __P3R_DSH_EFFORT__ over Cordis model
   for (const c of cleanupFns) c();
   assert.equal(fakeWindow.__P3R_DSH_EFFORT__, undefined);
   assert.equal(fakeWindow.__P3R_DSH_LOCALE__, undefined);
+});
+
+test('skin runtime renames master toggle with clear subtitle and wires custom backdrop controls', () => {
+  const src = readFileSync(new URL('../src/skin-runtime.js', import.meta.url), 'utf8');
+  assert.equal(src.includes('启用动态视频背景'), false, 'misleading legacy master toggle label must be removed');
+  assert.equal(src.includes('enabled: "启用自定义背景"'), true);
+  assert.equal(src.includes('enabledSub: "关闭后恢复应用默认外观"'), true);
+  assert.equal(src.includes('bgTypeImage: "静态图片"'), true);
+  assert.equal(src.includes('bgTypeVideo: "动态视频"'), true);
+  assert.equal(src.includes('/p3r-skin/default-bg.png'), true);
+  assert.equal(src.includes('p3r-bg-submenu'), true);
+  assert.equal(src.includes('p3r-btn-bg-expand'), true);
+  assert.equal(src.includes('#p3r-bg-source'), true);
+  assert.equal(src.includes('p3r-bg-image'), true);
+  assert.equal(src.includes('.p3r-dsh-bg-img'), true);
+  assert.equal(src.includes('p3r-file-bg'), true);
+  assert.equal(src.includes('p3r-bg-preview-modal'), true);
+  assert.equal(src.includes('p3r-btn-preview-bg'), true);
+  assert.equal(src.includes('p3r-pv-viewport'), true);
+});
+
+test('backdrop engine validates files, switches image/video modes, persists to IndexedDB, and falls back safely', async () => {
+  const src = readFileSync(new URL('../src/skin-runtime.js', import.meta.url), 'utf8');
+  const startMark = 'var BACKDROP_DB_NAME = "p3r_dsh_backdrop_v1";';
+  const endMark = '/* ========================================================================\n     ADAPTIVE REGION GLASSIFIER';
+  const startIdx = src.indexOf(startMark);
+  const endIdx = src.indexOf(endMark);
+  assert.ok(startIdx > 0 && endIdx > startIdx, 'backdrop engine block must exist');
+  const snippet = src.slice(startIdx, endIdx);
+
+  function createFakeIdb({ failWrite = false, initial = {} } = {}) {
+    const store = new Map(Object.entries(initial));
+    const db = {
+      objectStoreNames: { contains: () => true },
+      createObjectStore() {},
+      close() {},
+      transaction(_name, mode) {
+        const tx = { error: null, oncomplete: null, onerror: null, onabort: null };
+        tx.objectStore = () => ({
+          get(key) {
+            const req = { result: undefined, onsuccess: null, onerror: null };
+            queueMicrotask(() => {
+              req.result = store.get(key);
+              if (req.onsuccess) req.onsuccess();
+            });
+            return req;
+          },
+          put(val, key) {
+            queueMicrotask(() => {
+              if (failWrite && mode === 'readwrite') {
+                tx.error = { name: 'QuotaExceededError' };
+                if (tx.onerror) tx.onerror();
+                return;
+              }
+              store.set(key, val);
+              if (tx.oncomplete) tx.oncomplete();
+            });
+          },
+          delete(key) {
+            queueMicrotask(() => {
+              store.delete(key);
+              if (tx.oncomplete) tx.oncomplete();
+            });
+          },
+        });
+        return tx;
+      },
+    };
+    return {
+      store,
+      api: {
+        open() {
+          const req = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
+          queueMicrotask(() => {
+            if (req.onupgradeneeded) req.onupgradeneeded();
+            if (req.onsuccess) req.onsuccess();
+          });
+          return req;
+        },
+      },
+    };
+  }
+
+  function makeMediaEl() {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = new Map();
+    return {
+      style: { display: '', opacity: '', width: '', height: '', left: '', top: '', transformOrigin: '', transform: '' },
+      src: '',
+      naturalWidth: 1920,
+      naturalHeight: 1080,
+      videoWidth: 1920,
+      videoHeight: 1080,
+      paused: true,
+      currentTime: 0,
+      duration: 10,
+      readyState: 4,
+      error: null,
+      playCount: 0,
+      pauseCount: 0,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c);
+          else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c),
+      },
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      removeAttribute: (k) => {
+        attrs.delete(k);
+        if (k === 'src') this.src = '';
+      },
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener: () => {},
+      load() {},
+      play() {
+        this.paused = false;
+        this.playCount++;
+        return Promise.resolve();
+      },
+      pause() {
+        this.paused = true;
+        this.pauseCount++;
+      },
+    };
+  }
+
+  function mountEngine({ cfgInit, idbOpts, decodeOk = true } = {}) {
+    const cfg = {
+      enabled: true,
+      bgType: 'video',
+      bgCustomImageName: '',
+      bgCustomVideoName: '',
+      ...cfgInit,
+    };
+    let saveCalls = 0;
+    let fetchCalls = [];
+    let urlSeq = 0;
+    const revokedUrls = [];
+    const fakeIdb = createFakeIdb(idbOpts);
+    const loopEl = makeMediaEl();
+    const introEl = makeMediaEl();
+    const imgEl = makeMediaEl();
+
+    const fakeURL = {
+      createObjectURL(blob) {
+        const tag = blob && blob._corrupt ? 'corrupt' : 'ok';
+        return `blob:test/${tag}/${++urlSeq}`;
+      },
+      revokeObjectURL(u) {
+        revokedUrls.push(u);
+      },
+    };
+
+    class FakeImage {
+      set src(u) {
+        this._src = u;
+        queueMicrotask(() => {
+          const ok = decodeOk && !String(u).includes('/corrupt/');
+          if (ok) {
+            this.naturalWidth = 1920;
+            if (this.onload) this.onload();
+          } else {
+            this.naturalWidth = 0;
+            if (this.onerror) this.onerror();
+          }
+        });
+      }
+    }
+
+    const fakeDocument = {
+      createElement(tag) {
+        if (tag !== 'video') return makeMediaEl();
+        const probe = {
+          muted: false,
+          playsInline: false,
+          preload: '',
+          videoWidth: 0,
+          readyState: 0,
+          onloadeddata: null,
+          onloadedmetadata: null,
+          onerror: null,
+          removeAttribute() {},
+          load() {
+            queueMicrotask(() => {
+              const ok = decodeOk && !String(this.src || '').includes('/corrupt/');
+              if (ok) {
+                this.videoWidth = 1920;
+                this.readyState = 4;
+                if (this.onloadeddata) this.onloadeddata();
+              } else if (this.onerror) {
+                this.onerror();
+              }
+            });
+          },
+        };
+        return probe;
+      },
+    };
+
+    const fakeWindow = { innerWidth: 1280, innerHeight: 800, addEventListener() {} };
+    const fakeFetch = (url) => {
+      fetchCalls.push(url);
+      if (url.includes('boot-state')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ bootId: 'b1', introPlayed: true, hasIntro: false }),
+        });
+      }
+      return Promise.resolve({ ok: true, blob: () => Promise.resolve({ size: 8, type: 'video/mp4' }) });
+    };
+
+    const factory = new Function(
+      'window',
+      'document',
+      'URL',
+      'Image',
+      'fetch',
+      'sessionStorage',
+      'indexedDB',
+      'requestAnimationFrame',
+      'setTimeout',
+      'clearTimeout',
+      'cfg',
+      'saveCfg',
+      'LOOP_URL',
+      'INTRO_URL',
+      'DEFAULT_IMG_URL',
+      'BOOT_URL',
+      'INTRO_START_SEC',
+      'syncBackdropControlsUi',
+      snippet +
+        '\nreturn { validateBackdropFile, normalizeBgTransform, computeMediaLayoutStyle, syncBackdropState, prepareBackdropFilePick, commitBackdropFile, handleBackdropFilePick, clearCustomBackdrop, setStageEls: function(i, l, img){ introVid = i; loopVid = l; bgImg = img; ensureVideoListeners(); }, getState: function(){ return { videoPhase, bgStatusKey, bgStatusTone, customMedia }; } };'
+    );
+
+    const api = factory(
+      fakeWindow,
+      fakeDocument,
+      fakeURL,
+      FakeImage,
+      fakeFetch,
+      { getItem: () => null, setItem: () => {} },
+      fakeIdb.api,
+      (cb) => { cb(); return 1; },
+      setTimeout,
+      clearTimeout,
+      cfg,
+      () => { saveCalls++; },
+      '/p3r-skin/loop.mp4',
+      '/p3r-skin/intro.mp4',
+      '/p3r-skin/default-bg.png?v=1',
+      '/p3r-skin/boot-state',
+      0.92,
+      () => {}
+    );
+    api.setStageEls(introEl, loopEl, imgEl);
+    return { api, cfg, fakeIdb, loopEl, introEl, imgEl, revokedUrls, fetchCalls, getSaveCalls: () => saveCalls };
+  }
+
+  // 1. Trust-boundary file validation
+  const env = mountEngine();
+  assert.equal(env.api.validateBackdropFile('image', { type: 'image/png', name: 'bg.png' }).ok, true);
+  assert.equal(env.api.validateBackdropFile('image', { type: '', name: 'photo.JPG' }).ok, true);
+  assert.equal(env.api.validateBackdropFile('image', { type: 'image/svg+xml', name: 'x.svg' }).ok, false);
+  assert.equal(env.api.validateBackdropFile('image', { type: '', name: 'x.svg' }).ok, false);
+  assert.equal(env.api.validateBackdropFile('image', { type: 'video/mp4', name: 'clip.mp4' }).ok, false);
+  assert.equal(env.api.validateBackdropFile('video', { type: 'video/mp4', name: 'clip.mp4' }).ok, true);
+  assert.equal(env.api.validateBackdropFile('video', { type: '', name: 'loop.mov' }).ok, true);
+  assert.equal(env.api.validateBackdropFile('video', { type: 'image/png', name: 'pic.png' }).ok, false);
+
+  // 2. Picking a static image switches backdrop to image, pauses video, and persists to IndexedDB
+  const okImg = await env.api.handleBackdropFilePick({ type: 'image/webp', name: 'sky.webp', size: 12 }, 'image');
+  assert.equal(okImg, true);
+  assert.equal(env.cfg.bgType, 'image');
+  assert.equal(env.cfg.bgCustomImageName, 'sky.webp');
+  assert.equal(env.imgEl.style.display, 'block');
+  assert.equal(env.loopEl.style.display, 'none');
+  assert.equal(env.fakeIdb.store.has('image'), true);
+
+  // 3. Corrupt / undecodable image revokes probe URL, keeps previous wallpaper intact, and reports bgErrDecode
+  const prevImgSrc = env.imgEl.src;
+  const badImg = await env.api.handleBackdropFilePick({ type: 'image/png', name: 'bad.png', size: 4, _corrupt: true }, 'image');
+  assert.equal(badImg, false);
+  assert.equal(env.api.getState().bgStatusKey, 'bgErrDecode');
+  assert.equal(env.imgEl.src, prevImgSrc);
+  assert.equal(env.revokedUrls.some((u) => u.includes('/corrupt/')), true);
+
+  // 4. Picking a custom video applies p3r-custom-media and persists; clearing restores built-in loop and revokes URL
+  const okVid = await env.api.handleBackdropFilePick({ type: 'video/mp4', name: 'ocean.mp4', size: 32 }, 'video');
+  assert.equal(okVid, true);
+  assert.equal(env.cfg.bgType, 'video');
+  assert.equal(env.cfg.bgCustomVideoName, 'ocean.mp4');
+  assert.equal(env.loopEl.classList.contains('p3r-custom-media'), true);
+  assert.equal(env.imgEl.style.display, 'none');
+  const customVidUrl = env.loopEl.src;
+  assert.equal(env.fakeIdb.store.has('video'), true);
+
+  env.api.clearCustomBackdrop('video');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(env.cfg.bgCustomVideoName, '');
+  assert.equal(env.loopEl.classList.contains('p3r-custom-media'), false);
+  assert.equal(env.revokedUrls.includes(customVidUrl), true);
+  assert.equal(env.fakeIdb.store.has('video'), false);
+  assert.equal(env.fetchCalls.some((u) => u.includes('loop.mp4')), true);
+
+  // 5. IndexedDB quota failure still applies image for current session and warns user
+  const quotaEnv = mountEngine({ idbOpts: { failWrite: true } });
+  const okQuota = await quotaEnv.api.handleBackdropFilePick({ type: 'image/png', name: 'big.png', size: 99 }, 'image');
+  assert.equal(okQuota, true);
+  assert.equal(quotaEnv.imgEl.style.display, 'block');
+  assert.equal(quotaEnv.api.getState().bgStatusKey, 'bgWarnSessionOnly');
+  assert.equal(quotaEnv.api.getState().bgStatusTone, 'warn');
+
+  // 6. Reload hydration in image mode skips built-in video fetches and displays saved IndexedDB wallpaper
+  const hydrateEnv = mountEngine({
+    cfgInit: { enabled: true, bgType: 'image', bgCustomImageName: 'saved.png' },
+    idbOpts: { initial: { image: { blob: { size: 10 }, name: 'saved.png' } } },
+  });
+  hydrateEnv.api.syncBackdropState();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(hydrateEnv.imgEl.style.display, 'block');
+  assert.equal(hydrateEnv.fetchCalls.length, 0, 'image mode must not download built-in videos');
+
+  // 7. Missing IndexedDB entry self-heals stale filename and falls back cleanly to built-in default static wallpaper
+  const staleEnv = mountEngine({
+    cfgInit: { enabled: true, bgType: 'image', bgCustomImageName: 'gone.png' },
+  });
+  staleEnv.api.syncBackdropState();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(staleEnv.cfg.bgCustomImageName, '');
+  assert.equal(staleEnv.imgEl.style.display, 'block');
+  assert.equal(staleEnv.imgEl.src, '/p3r-skin/default-bg.png?v=1');
+  assert.equal(staleEnv.imgEl.classList.contains('p3r-custom-media'), false);
+
+  // 8. Preview framing layout math: built-in left-center anchor, portrait cover height, custom pan & zoom clamp
+  const builtInLayout = env.api.computeMediaLayoutStyle(1920, 1080, 800, 600, { x: 0, y: 0, scale: 1 }, true);
+  assert.equal(builtInLayout.transformOrigin, '0% 50%');
+  assert.equal(builtInLayout.left, '0.000%');
+  assert.ok(builtInLayout.coverW > 130 && builtInLayout.coverH === 100);
+
+  const portraitLayout = env.api.computeMediaLayoutStyle(1080, 1920, 1600, 900, { x: 12, y: -25, scale: 1.5 }, false);
+  assert.equal(portraitLayout.transformOrigin, '50% 50%');
+  assert.equal(portraitLayout.left, '62.000%');
+  assert.equal(portraitLayout.top, '25.000%');
+  assert.equal(portraitLayout.coverW, 100);
+  assert.ok(portraitLayout.coverH > 300, 'portrait image must preserve full vertical extent for panning');
+  assert.equal(portraitLayout.transform, 'translate3d(-50%, -50%, 0) scale(1.500)');
+
+  const clamped = env.api.normalizeBgTransform({ x: 999, y: -999, scale: 9 });
+  assert.deepEqual(clamped, { x: 150, y: -150, scale: 3 });
+
+  // 9. Preview pick -> commit persists custom transform, and clearing restores default static image + default transform
+  const previewEnv = mountEngine({ cfgInit: { enabled: true, bgType: 'image' } });
+  const prepared = await previewEnv.api.prepareBackdropFilePick({ type: 'image/png', name: 'framed.png', size: 20 }, 'image');
+  assert.equal(prepared.ok, true);
+  await previewEnv.api.commitBackdropFile(prepared.kind, prepared.file, prepared.url, { x: 18, y: -10, scale: 1.35 }, prepared.pickGen);
+  assert.deepEqual(previewEnv.cfg.bgTransform.image, { x: 18, y: -10, scale: 1.35 });
+  assert.equal(previewEnv.imgEl.style.left, '68.000%');
+  assert.equal(previewEnv.imgEl.style.top, '40.000%');
+
+  previewEnv.api.clearCustomBackdrop('image');
+  assert.equal(previewEnv.cfg.bgCustomImageName, '');
+  assert.deepEqual(previewEnv.cfg.bgTransform.image, { x: 0, y: 0, scale: 1 });
+  assert.equal(previewEnv.imgEl.src, '/p3r-skin/default-bg.png?v=1');
+
+  // 10. Disabling master switch pauses active video and never fetches when started disabled
+  const disabledEnv = mountEngine({ cfgInit: { enabled: false, bgType: 'video' } });
+  disabledEnv.api.syncBackdropState();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(disabledEnv.fetchCalls.length, 0, 'disabled master switch must not fetch backdrop videos');
+  env.cfg.enabled = false;
+  env.api.syncBackdropState();
+  assert.equal(env.loopEl.paused, true);
 });

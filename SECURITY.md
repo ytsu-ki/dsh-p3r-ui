@@ -30,18 +30,19 @@
 
 ## 2. Browser / Client Runtime (`dist/p3r-skin.js`) Scope
 
-- **DOM & CSS Only**: Renders background `<canvas>`/`<video>`, adaptive frosted-glass styles, bleeding `RELOAD` watermark (`#p3r-dsh-watermark`), live local lunar-phase & streaming HUD (`#p3r-dsh-moon`), localized Thinking Effort rail & 2D particle canvas (`#p3r-effort-float`, `#p3r-effort-canvas`), Web Audio API synthesized UI tones (disabled by default, toggled via `P3R 按键音效`), the draggable avatar settings dock (`#p3r-dsh-dock`), and the draggable balance card (`#p3r-dsh-wallet`).
+- **DOM & CSS Only**: Renders background `<video>`/`<img>`, adaptive frosted-glass styles, bleeding `RELOAD` watermark (`#p3r-dsh-watermark`), live local lunar-phase & streaming HUD (`#p3r-dsh-moon`), localized Thinking Effort rail & 2D particle canvas (`#p3r-effort-float`, `#p3r-effort-canvas`), Web Audio API synthesized UI tones (disabled by default, toggled via `P3R 按键音效`), the draggable avatar settings dock (`#p3r-dsh-dock`), and the draggable balance card (`#p3r-dsh-wallet`).
 - **Functional Controls Preserved**: Does not intercept, modify, or block message submission, workspace/permission mode selectors, or dialog confirmations. In the Thinking Effort pane, the rail drives the active session's native `ModelDirectory.select()` only on direct user interaction (and falls back cleanly to the native radio controls if the bridge is absent); disabling the skin restores native controls immediately.
-- **Same-Origin Requests Only**: `fetch()` is used exclusively against same-origin `/p3r-skin/boot-state`, `/p3r-skin/wallet.json`, `/p3r-skin/loop.mp4`, optional `/p3r-skin/intro.mp4`, and `/p3r-skin/makoto-avatar.png`. Zero telemetry, zero CDNs, zero third-party fonts.
+- **Same-Origin Requests Only**: `fetch()` is used exclusively against same-origin `/p3r-skin/boot-state`, `/p3r-skin/wallet.json`, `/p3r-skin/loop.mp4`, optional `/p3r-skin/intro.mp4`, `/p3r-skin/default-bg.png`, and `/p3r-skin/makoto-avatar.png`. Zero telemetry, zero CDNs, zero third-party fonts.
 - **Local Browser Storage Keys Only**:
-  - `localStorage`: `p3r_dsh_desktop_skin_v2` (UI switches/blur/opacity/watermark/moon HUD; legacy read-only `p3r_dsh_desktop_skin_v1`), `p3r_dsh_widget_pos_v1` (custom dragged coordinates for avatar dock, Moon HUD, and wallet pill).
+  - `localStorage`: `p3r_dsh_desktop_skin_v2` (UI switches/backdrop mode/blur/opacity/watermark/moon HUD; legacy read-only `p3r_dsh_desktop_skin_v1`), `p3r_dsh_widget_pos_v1` (custom dragged coordinates for avatar dock, Moon HUD, and wallet pill).
   - `sessionStorage`: `p3r_dsh_boot_id`, `p3r_dsh_intro_seen`.
+  - `IndexedDB`: `p3r_dsh_backdrop_v1` (`media` object store) — written strictly on explicit user file selection in the settings panel to persist local static image or video wallpapers in the browser origin without host filesystem writes or network uploads.
 
 ---
 
 ## 3. Reversibility & Clean Disable
 
-- Disabling `"启用动态视频背景"` in the floating settings panel immediately restores DSH's default appearance without restarting.
+- Disabling `"启用自定义背景"` (`"Enable Custom Backdrop"`) in the floating settings panel immediately restores DSH's default appearance without restarting.
 - Uninstalling or disabling `dsh-p3r-ui` in DSH Plugin Manager (`cordis.patch.yml` -> `disabled: true`) removes all routes and runtime injection cleanly on reload/restart, leaving zero modified DSH config files behind.
 
 ---

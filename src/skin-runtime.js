@@ -1,6 +1,6 @@
 /**
- * P3R Makoto Yuki Dynamic Video Skin Runtime for DeepSeek Harness (Desktop & Web)
- * - Plays splash-into-water intro once per fresh DSH startup, then loops seamlessly underwater.
+ * P3R Makoto Yuki Custom Backdrop & Skin Runtime for DeepSeek Harness (Desktop & Web)
+ * - Supports built-in P3R underwater video (with optional splash intro), custom local video, or custom local static image.
  * - Independent frosted-glass controls for Chat Session Area & Left Menu, adjustable down to 0% transparent.
  */
 (function () {
@@ -12,10 +12,14 @@
   var POS_STORAGE_KEY = "p3r_dsh_widget_pos_v1";
   var INTRO_URL = "/p3r-skin/intro.mp4?v=4k60";
   var LOOP_URL = "/p3r-skin/loop.mp4?v=fv2_60fps_v1";
+  var DEFAULT_IMG_URL = "/p3r-skin/default-bg.png?v=1";
   var BOOT_URL = "/p3r-skin/boot-state";
   var INTRO_START_SEC = 0.92;
   var MAX_PANEL_ALPHA = 0.92;
   var MAX_BLUR_PX = 24;
+  var MIN_BG_SCALE = 0.3;
+  var MAX_BG_SCALE = 3.0;
+  var MAX_BG_OFFSET_PCT = 150;
 
   var customPos = { dock: null, wallet: null, moon: null };
   try {
@@ -42,8 +46,27 @@
     } catch (e) {}
   }
 
+  function sanitizeBgTransform(raw) {
+    var x = raw && typeof raw.x === "number" && isFinite(raw.x) ? raw.x : 0;
+    var y = raw && typeof raw.y === "number" && isFinite(raw.y) ? raw.y : 0;
+    var scale = raw && typeof raw.scale === "number" && isFinite(raw.scale) ? raw.scale : 1;
+    return {
+      x: Math.round(Math.max(-MAX_BG_OFFSET_PCT, Math.min(MAX_BG_OFFSET_PCT, x)) * 10) / 10,
+      y: Math.round(Math.max(-MAX_BG_OFFSET_PCT, Math.min(MAX_BG_OFFSET_PCT, y)) * 10) / 10,
+      scale: Math.round(Math.max(MIN_BG_SCALE, Math.min(MAX_BG_SCALE, scale)) * 100) / 100,
+    };
+  }
+
   var cfg = {
     enabled: true,
+    bgType: "video",
+    bgSubmenuOpen: false,
+    bgCustomImageName: "",
+    bgCustomVideoName: "",
+    bgTransform: {
+      image: { x: 0, y: 0, scale: 1 },
+      video: { x: 0, y: 0, scale: 1 },
+    },
     chatGlass: true,
     chatScrim: true,
     sidebarGlass: true,
@@ -64,6 +87,16 @@
       var parsed = JSON.parse(saved);
       if (parsed && typeof parsed === "object") {
         if (typeof parsed.enabled === "boolean") cfg.enabled = parsed.enabled;
+        if (parsed.bgType === "image" || parsed.bgType === "video") cfg.bgType = parsed.bgType;
+        if (typeof parsed.bgSubmenuOpen === "boolean") cfg.bgSubmenuOpen = parsed.bgSubmenuOpen;
+        if (typeof parsed.bgCustomImageName === "string") cfg.bgCustomImageName = parsed.bgCustomImageName.slice(0, 260);
+        if (typeof parsed.bgCustomVideoName === "string") cfg.bgCustomVideoName = parsed.bgCustomVideoName.slice(0, 260);
+        if (parsed.bgTransform && typeof parsed.bgTransform === "object") {
+          cfg.bgTransform = {
+            image: sanitizeBgTransform(parsed.bgTransform.image),
+            video: sanitizeBgTransform(parsed.bgTransform.video),
+          };
+        }
         if (typeof parsed.chatGlass === "boolean") cfg.chatGlass = parsed.chatGlass;
         if (typeof parsed.chatScrim === "boolean") cfg.chatScrim = parsed.chatScrim;
         if (typeof parsed.sidebarGlass === "boolean") cfg.sidebarGlass = parsed.sidebarGlass;
@@ -88,6 +121,14 @@
         STORAGE_KEY,
         JSON.stringify({
           enabled: cfg.enabled,
+          bgType: cfg.bgType,
+          bgSubmenuOpen: cfg.bgSubmenuOpen,
+          bgCustomImageName: cfg.bgCustomImageName,
+          bgCustomVideoName: cfg.bgCustomVideoName,
+          bgTransform: {
+            image: sanitizeBgTransform(cfg.bgTransform && cfg.bgTransform.image),
+            video: sanitizeBgTransform(cfg.bgTransform && cfg.bgTransform.video),
+          },
           chatGlass: cfg.chatGlass,
           chatScrim: cfg.chatScrim,
           sidebarGlass: cfg.sidebarGlass,
@@ -113,7 +154,10 @@
     "background:linear-gradient(180deg,#42c9fd 0%,#029eeb 34%,#002ea8 75%,#00188c 100%);transition:opacity .32s ease}",
     "#p3r-dsh-stage *{-webkit-app-region:initial!important;app-region:initial!important}",
     "#p3r-dsh-stage.p3r-off{opacity:0;visibility:hidden}",
-    ".p3r-dsh-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:left center;pointer-events:none;user-select:none}",
+    ".p3r-dsh-vid{position:absolute;left:0;top:50%;width:100%;height:100%;max-width:none!important;max-height:none!important;object-fit:cover;object-position:left center;transform:translate3d(0,-50%,0);transform-origin:0% 50%;pointer-events:none;user-select:none}",
+    ".p3r-dsh-vid.p3r-custom-media{left:50%;object-position:center center;transform:translate3d(-50%,-50%,0);transform-origin:50% 50%}",
+    ".p3r-dsh-bg-img{position:absolute;left:0;top:50%;width:100%;height:100%;max-width:none!important;max-height:none!important;object-fit:cover;object-position:left center;transform:translate3d(0,-50%,0);transform-origin:0% 50%;pointer-events:none;user-select:none;z-index:1;display:none}",
+    ".p3r-dsh-bg-img.p3r-custom-media{left:50%;object-position:center center;transform:translate3d(-50%,-50%,0);transform-origin:50% 50%}",
     "#p3r-vid-loop{z-index:1;opacity:1}",
     "#p3r-vid-intro{z-index:2;opacity:1;display:none;transition:opacity .26s ease}",
     "#p3r-dsh-watermark{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden;opacity:0;visibility:hidden;mix-blend-mode:screen;transition:opacity .28s ease;-webkit-app-region:initial!important;app-region:initial!important}",
@@ -125,8 +169,8 @@
     "html.p3r-skin-on #root [class*='_centerCol'] [data-phase],html.p3r-skin-on #root [class*='_centerCol'] [class*='_scrollBody'],html.p3r-skin-on #root [class*='_centerCol'] [class*='_viewArea']{background:transparent!important;background-color:transparent!important}",
     "html.p3r-skin-on [class*='_overlay']>[class*='_mask'],html.p3r-skin-on [class*='_backdrop']>[class*='_mask'],html.p3r-skin-on body>div>[class*='_mask']{background:rgba(2,8,30,0.74)!important;backdrop-filter:blur(18px) saturate(1.1)!important;-webkit-backdrop-filter:blur(18px) saturate(1.1)!important}",
     "html.p3r-skin-on [class*='_overlay']>[class*='_mask']::after,html.p3r-skin-on [class*='_backdrop']>[class*='_mask']::after{background:rgba(2,8,30,0.52)!important}",
-    "html.p3r-skin-on body[data-ds-dark-theme] [role='dialog']:not(#p3r-dsh-card),html.p3r-skin-on body[data-ds-dark-theme] [role='alertdialog']{--dsw-alias-bg-base:#07123c;--dsw-alias-bg-layer-1:#0b1b56;--dsw-alias-bg-layer-2:#081544;--dsw-alias-bg-layer-3:#10246b;--dsw-alias-bg-layer-4:#163082;--dsw-alias-settings-card-fill:rgba(13,30,88,0.95);--dsw-alias-settings-card-stroke:rgba(60,242,255,0.32);--dsw-alias-card-fill:rgba(13,30,88,0.95);--dsw-alias-card-fill-hover:rgba(20,44,120,0.96);--dsw-alias-label-primary:#f2f7ff;--dsw-alias-label-secondary:#c8dcff;--dsw-alias-label-tertiary:#96b8ec;--dsw-alias-label-caption:#7fa7e2;--dsw-alias-border-l1:rgba(102,182,255,0.16);--dsw-alias-border-l2:rgba(102,182,255,0.24);--dsw-alias-border-l3:rgba(102,182,255,0.34);--dsw-alias-border-l4:rgba(120,200,255,0.44);--dsw-specific-sidebar-nav-item-active:rgba(26,86,232,0.38);--dsw-alias-interactive-bg-hover:rgba(60,242,255,0.16);--dsw-alias-interactive-bg-active:rgba(26,86,232,0.44);background:linear-gradient(162deg,rgba(8,21,66,0.98) 0%,rgba(4,12,40,0.99) 100%)!important;background-color:#081544!important;border:1.5px solid rgba(60,242,255,0.62)!important;border-left:4px solid #ffffff!important;border-radius:0!important;box-shadow:8px 8px 0 rgba(7,12,28,0.88),0 24px 64px rgba(0,6,32,0.86)!important;color:#f2f7ff!important}",
-    "html.p3r-skin-on body:not([data-ds-dark-theme]) [role='dialog']:not(#p3r-dsh-card),html.p3r-skin-on body:not([data-ds-dark-theme]) [role='alertdialog']{background:rgba(250,252,255,0.985)!important;background-color:#fafcff!important;border:1.5px solid #070c1c!important;border-left:4px solid #0628d8!important;border-top:2.5px solid #ff175a!important;border-radius:0!important;box-shadow:8px 8px 0 rgba(7,12,28,0.26),0 24px 64px rgba(0,12,56,0.32)!important}",
+    "html.p3r-skin-on body[data-ds-dark-theme] [role='dialog']:not(#p3r-dsh-card):not(#p3r-bg-preview-dialog),html.p3r-skin-on body[data-ds-dark-theme] [role='alertdialog']{--dsw-alias-bg-base:#07123c;--dsw-alias-bg-layer-1:#0b1b56;--dsw-alias-bg-layer-2:#081544;--dsw-alias-bg-layer-3:#10246b;--dsw-alias-bg-layer-4:#163082;--dsw-alias-settings-card-fill:rgba(13,30,88,0.95);--dsw-alias-settings-card-stroke:rgba(60,242,255,0.32);--dsw-alias-card-fill:rgba(13,30,88,0.95);--dsw-alias-card-fill-hover:rgba(20,44,120,0.96);--dsw-alias-label-primary:#f2f7ff;--dsw-alias-label-secondary:#c8dcff;--dsw-alias-label-tertiary:#96b8ec;--dsw-alias-label-caption:#7fa7e2;--dsw-alias-border-l1:rgba(102,182,255,0.16);--dsw-alias-border-l2:rgba(102,182,255,0.24);--dsw-alias-border-l3:rgba(102,182,255,0.34);--dsw-alias-border-l4:rgba(120,200,255,0.44);--dsw-specific-sidebar-nav-item-active:rgba(26,86,232,0.38);--dsw-alias-interactive-bg-hover:rgba(60,242,255,0.16);--dsw-alias-interactive-bg-active:rgba(26,86,232,0.44);background:linear-gradient(162deg,rgba(8,21,66,0.98) 0%,rgba(4,12,40,0.99) 100%)!important;background-color:#081544!important;border:1.5px solid rgba(60,242,255,0.62)!important;border-left:4px solid #ffffff!important;border-radius:0!important;box-shadow:8px 8px 0 rgba(7,12,28,0.88),0 24px 64px rgba(0,6,32,0.86)!important;color:#f2f7ff!important}",
+    "html.p3r-skin-on body:not([data-ds-dark-theme]) [role='dialog']:not(#p3r-dsh-card):not(#p3r-bg-preview-dialog),html.p3r-skin-on body:not([data-ds-dark-theme]) [role='alertdialog']{background:rgba(250,252,255,0.985)!important;background-color:#fafcff!important;border:1.5px solid #070c1c!important;border-left:4px solid #0628d8!important;border-top:2.5px solid #ff175a!important;border-radius:0!important;box-shadow:8px 8px 0 rgba(7,12,28,0.26),0 24px 64px rgba(0,12,56,0.32)!important}",
     "html.p3r-skin-on.p3r-modal-open #p3r-dsh-wallet,html.p3r-skin-on.p3r-modal-open #p3r-dsh-moon{z-index:900!important;opacity:0.15!important;pointer-events:none!important}",
     "html.p3r-skin-on.p3r-modal-open #p3r-dsh-dock:not(:has(#p3r-dsh-card.open)){z-index:910!important;opacity:0.35!important}",
     "html.p3r-skin-on #root,html.p3r-skin-on #app{position:relative;z-index:1;background:transparent!important;background-color:transparent!important;background-image:none!important;transition:opacity .25s ease}",
@@ -272,6 +316,70 @@
     ".p3r-card-tag span{display:inline-block;transform:skewX(6deg)}",
     ".p3r-row{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;color:#e2f0ff;gap:8px;padding:4.5px 9px;margin:0 -4px;border-radius:0;border-top:2px solid transparent;cursor:pointer;transition:background .12s ease,color .12s ease,border-color .12s ease,transform .14s cubic-bezier(0.16,1,0.3,1)}",
     ".p3r-row:hover{background:#ffffff;color:#061cc4;border-top-color:#ff175a;clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);transform:translateX(4px);font-style:italic}",
+    ".p3r-master-group{display:flex;flex-direction:column}",
+    ".p3r-row-master{padding-top:5.5px;padding-bottom:5.5px;cursor:default}",
+    ".p3r-master-expand{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;padding:0;margin:0;border:none;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}",
+    ".p3r-master-expand:disabled{cursor:default}",
+    ".p3r-chevron{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex-shrink:0;color:#3cf2ff;font-size:11px;line-height:1;font-style:normal;transition:transform .16s cubic-bezier(0.16,1,0.3,1),color .12s ease,opacity .14s ease}",
+    ".p3r-master-expand[aria-expanded='true'] .p3r-chevron{transform:rotate(90deg)}",
+    ".p3r-master-expand:disabled .p3r-chevron{opacity:0.32}",
+    ".p3r-row-master:hover .p3r-chevron{color:#061cc4}",
+    ".p3r-row-text{display:flex;flex-direction:column;gap:2px;min-width:0}",
+    ".p3r-row-title{line-height:1.2}",
+    ".p3r-row-sub{font-size:10.5px;font-weight:500;line-height:1.25;color:rgba(176,214,255,0.82);font-style:normal}",
+    ".p3r-row:hover .p3r-row-sub{color:rgba(6,28,196,0.80)}",
+    ".p3r-bg-submenu{display:grid;grid-template-rows:1fr;opacity:1;margin:0 -4px 3px 8px;transition:grid-template-rows .18s cubic-bezier(0.16,1,0.3,1),opacity .15s ease,margin .18s ease}",
+    ".p3r-bg-submenu.p3r-bg-collapsed{grid-template-rows:0fr;opacity:0;margin-bottom:0;pointer-events:none;visibility:hidden}",
+    ".p3r-bg-submenu-inner{overflow:hidden;min-height:0}",
+    "#p3r-bg-source{display:flex;flex-direction:column;gap:6px;padding:7px 9px 8px;background:rgba(7,12,28,0.62);border:1px solid rgba(102,198,255,0.26);border-top:1px solid rgba(60,242,255,0.32);border-left:2.5px solid #3cf2ff}",
+    ".p3r-bg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;font-weight:800;letter-spacing:.04em;color:#8df5ff}",
+    ".p3r-bg-seg{display:flex;gap:5px}",
+    ".p3r-bg-seg-btn{flex:1 1 50%;padding:5px 6px;border-radius:0;border:1.5px solid rgba(102,198,255,0.40);background:#070c1c;color:#cfe6ff;font-size:11px;font-weight:800;cursor:pointer;text-align:center;white-space:nowrap;transform:skewX(-10deg);transition:background .12s ease,color .12s ease,border-color .12s ease,transform .12s ease}",
+    ".p3r-bg-seg-btn>span{display:inline-block;transform:skewX(10deg)}",
+    ".p3r-bg-seg-btn:hover{border-color:#3cf2ff;color:#ffffff}",
+    ".p3r-bg-seg-btn[aria-checked='true']{background:#ffffff;color:#061cc4;border-color:#070c1c;border-top:2px solid #ff175a;box-shadow:2px 2px 0 #070c1c;font-style:italic}",
+    ".p3r-bg-file{font-size:10.5px;line-height:1.3;color:rgba(214,234,255,0.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".p3r-bg-actions{display:flex;gap:6px}",
+    ".p3r-bg-btn{flex:1 1 auto;padding:5px 8px;border-radius:0;border:1.5px solid rgba(102,198,255,0.46);border-left:3px solid #3cf2ff;background:#070c1c;color:#eaf6ff;font-size:11px;font-weight:800;cursor:pointer;text-align:center;white-space:nowrap;transform:skewX(-10deg);transition:background .12s ease,color .12s ease,border-color .12s ease,transform .12s ease}",
+    ".p3r-bg-btn>span{display:inline-block;transform:skewX(10deg)}",
+    ".p3r-bg-btn:hover{background:#ffffff;color:#061cc4;border-color:#070c1c;border-top-color:#ff175a;box-shadow:2px 2px 0 #070c1c}",
+    ".p3r-bg-btn.p3r-bg-btn-adjust{border-left-color:#8df5ff;color:#8df5ff}",
+    ".p3r-bg-btn.p3r-bg-btn-adjust:hover{background:#3cf2ff;color:#070c1c;border-color:#ffffff;border-left-color:#070c1c}",
+    ".p3r-bg-btn.p3r-bg-btn-clear{flex:0 0 auto;border-left-color:#f4e818;color:#f4e818}",
+    ".p3r-bg-btn.p3r-bg-btn-clear:hover{background:#f4e818;color:#070c1c;border-color:#070c1c;border-left-color:#070c1c}",
+    ".p3r-bg-btn.p3r-bg-hidden{display:none}",
+    ".p3r-bg-status{font-size:10px;line-height:1.35;padding:3px 6px;background:#070c1c;border-left:2.5px solid #8df5ff;color:#cfe6ff}",
+    ".p3r-bg-status.p3r-bg-hidden{display:none}",
+    ".p3r-bg-status[data-tone='warn']{border-left-color:#f4e818;color:#f4e818}",
+    ".p3r-bg-status[data-tone='error']{background:#ffffff;border:1px solid #070c1c;border-left:3px solid #e6193c;color:#070c1c;font-weight:700}",
+    "#p3r-bg-preview-modal{position:fixed;inset:0;z-index:2147483300;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(2,8,30,0.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;user-select:none;-webkit-app-region:no-drag;pointer-events:auto}",
+    "#p3r-bg-preview-modal.open{display:flex}",
+    "#p3r-bg-preview-modal *{-webkit-app-region:no-drag;box-sizing:border-box}",
+    "#p3r-bg-preview-dialog{width:min(740px,calc(100vw - 36px));max-height:calc(100vh - 36px);overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:0 16px 14px;background:linear-gradient(164deg,rgba(6,20,72,0.98) 0%,rgba(4,11,40,0.99) 100%);border:2px solid #070c1c;border-left:4.5px solid #3cf2ff;box-shadow:8px 8px 0 rgba(7,12,28,0.92),0 24px 64px rgba(0,8,44,0.76);color:#eaf6ff}",
+    ".p3r-pv-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 -16px;padding:10px 16px;background:linear-gradient(108deg,#0044dc 0%,#072296 72%,#070c1c 100%);border-bottom:2px solid #3cf2ff;font-family:'Futura','Impact','Arial Black','PingFang SC',sans-serif;font-size:14px;font-weight:900;font-style:italic;letter-spacing:.05em;color:#ffffff}",
+    ".p3r-pv-head-right{display:flex;align-items:center;gap:8px}",
+    ".p3r-pv-close{width:26px;height:26px;padding:0;border:1.5px solid rgba(102,198,255,0.52);background:#070c1c;color:#eaf6ff;font-size:15px;font-weight:900;line-height:1;cursor:pointer;transform:skewX(-10deg)}",
+    ".p3r-pv-close:hover{background:#ffffff;color:#061cc4;border-color:#070c1c;border-top-color:#ff175a}",
+    ".p3r-pv-file{font-size:11px;color:#8df5ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".p3r-pv-stage-wrap{display:flex;align-items:center;justify-content:center;width:100%;padding:10px;background:rgba(3,9,32,0.82);border:1px solid rgba(102,198,255,0.28)}",
+    "#p3r-pv-viewport{position:relative;overflow:hidden;border:2px solid #3cf2ff;box-shadow:4px 4px 0 #070c1c;background:linear-gradient(180deg,#42c9fd 0%,#029eeb 34%,#002ea8 75%,#00188c 100%);cursor:grab;touch-action:none}",
+    "#p3r-pv-viewport.p3r-dragging{cursor:grabbing}",
+    ".p3r-pv-media{position:absolute;left:0;top:50%;width:100%;height:100%;max-width:none!important;max-height:none!important;object-fit:cover;pointer-events:none;user-select:none;display:none}",
+    ".p3r-pv-guides{position:absolute;inset:0;pointer-events:none;z-index:2}",
+    ".p3r-pv-sidebar-guide{position:absolute;left:0;top:0;bottom:0;width:20%;background:rgba(4,16,74,0.24);border-right:1.5px dashed rgba(60,242,255,0.68)}",
+    ".p3r-pv-cross-h{position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(255,255,255,0.18)}",
+    ".p3r-pv-cross-v{position:absolute;top:0;bottom:0;left:50%;width:1px;background:rgba(255,255,255,0.18)}",
+    "#p3r-pv-readout{position:absolute;right:8px;bottom:8px;z-index:3;padding:2px 8px;background:rgba(7,12,28,0.88);border:1px solid rgba(60,242,255,0.60);color:#8df5ff;font-family:'Futura','Impact','PingFang SC',sans-serif;font-size:10.5px;font-weight:800;letter-spacing:.04em;font-variant-numeric:tabular-nums;pointer-events:none}",
+    ".p3r-pv-controls{display:flex;flex-direction:column;gap:8px}",
+    ".p3r-pv-xy{display:grid;grid-template-columns:1fr 1fr;gap:12px}",
+    ".p3r-pv-hint{font-size:10.5px;color:rgba(190,224,255,0.80)}",
+    ".p3r-pv-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid rgba(102,198,255,0.22)}",
+    ".p3r-pv-footer-right{display:flex;gap:8px}",
+    ".p3r-pv-btn{min-width:78px;padding:7px 14px;border-radius:0;border:1.5px solid rgba(102,198,255,0.48);border-left:3.5px solid #3cf2ff;background:#070c1c;color:#eaf6ff;font-size:11.5px;font-weight:800;letter-spacing:.04em;cursor:pointer;white-space:nowrap;transform:skewX(-12deg);transition:background .12s ease,color .12s ease,border-color .12s ease,transform .12s ease}",
+    ".p3r-pv-btn>span{display:inline-block;transform:skewX(12deg)}",
+    ".p3r-pv-btn:hover{background:#ffffff;color:#061cc4;border-color:#070c1c;border-top-color:#ff175a;box-shadow:2.5px 2.5px 0 #070c1c}",
+    ".p3r-pv-btn.primary{background:#ffffff;color:#061cc4;border-color:#070c1c;border-left:4px solid #ff175a;box-shadow:2.5px 2.5px 0 #070c1c}",
+    ".p3r-pv-btn.primary:hover{background:#3cf2ff;color:#070c1c;border-color:#ffffff;border-left-color:#070c1c}",
     ".p3r-switch{position:relative;display:inline-flex;align-items:center;width:38px;height:18px;flex-shrink:0}",
     ".p3r-switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:2}",
     ".p3r-switch-track{position:relative;width:100%;height:100%;background:#070c1c;border:1.5px solid #486ca8;border-radius:0;transform:skewX(-16deg);transition:background .15s ease,border-color .15s ease,box-shadow .15s ease}",
@@ -291,12 +399,13 @@
     ".p3r-mini-btn:active{transform:skewX(-12deg) scale(0.95)}",
     ".p3r-mini-btn.primary{background:#ffffff;border-color:#070c1c;border-left:4px solid #ff175a;color:#061cc4;box-shadow:2.5px 2.5px 0 #070c1c}",
     ".p3r-mini-btn.primary:hover{background:#3cf2ff;color:#070c1c;border-color:#ffffff;border-left-color:#070c1c}",
-    "html.p3r-btn-fx #root button:not(:disabled),html.p3r-btn-fx #root [role='button']:not([aria-disabled='true']),html.p3r-btn-fx #root [role='tab'],html.p3r-btn-fx #root [role='menuitem'],html.p3r-btn-fx [role='dialog'] button:not(:disabled),html.p3r-btn-fx [role='menu'] [role='menuitem'],html.p3r-btn-fx [role='menu'] [role='menuitemradio'],html.p3r-btn-fx [role='menu'] [role='menuitemcheckbox'],html.p3r-btn-fx [role='listbox'] [role='option']{transition:transform .15s cubic-bezier(0.16,1,0.3,1),box-shadow .18s ease,border-color .18s ease,background .18s ease,background-color .18s ease,color .15s ease,filter .15s ease}",
-    "html.p3r-btn-fx #root button:not(:disabled):not([class*='_sidebarCol'] *):not([aria-current='page']):hover,html.p3r-btn-fx #root [role='button']:not([aria-disabled='true']):not([class*='_sidebarCol'] *):hover,html.p3r-btn-fx #root [role='tab']:hover,html.p3r-btn-fx [role='dialog'] button:not(:disabled):hover{border-color:#3cf2ff!important;box-shadow:inset 3px 0 0 #3cf2ff,3px 3px 0 rgba(7,12,28,0.72)!important}",
+    ".p3r-mini-btn:disabled{opacity:0.42;cursor:not-allowed;pointer-events:none}",
+    "html.p3r-btn-fx #root button:not(:disabled),html.p3r-btn-fx #root [role='button']:not([aria-disabled='true']),html.p3r-btn-fx #root [role='tab'],html.p3r-btn-fx #root [role='menuitem'],html.p3r-btn-fx [role='dialog']:not(#p3r-bg-preview-dialog) button:not(:disabled),html.p3r-btn-fx [role='menu'] [role='menuitem'],html.p3r-btn-fx [role='menu'] [role='menuitemradio'],html.p3r-btn-fx [role='menu'] [role='menuitemcheckbox'],html.p3r-btn-fx [role='listbox'] [role='option']{transition:transform .15s cubic-bezier(0.16,1,0.3,1),box-shadow .18s ease,border-color .18s ease,background .18s ease,background-color .18s ease,color .15s ease,filter .15s ease}",
+    "html.p3r-btn-fx #root button:not(:disabled):not([class*='_sidebarCol'] *):not([aria-current='page']):hover,html.p3r-btn-fx #root [role='button']:not([aria-disabled='true']):not([class*='_sidebarCol'] *):hover,html.p3r-btn-fx #root [role='tab']:hover,html.p3r-btn-fx [role='dialog']:not(#p3r-bg-preview-dialog) button:not(:disabled):hover{border-color:#3cf2ff!important;box-shadow:inset 3px 0 0 #3cf2ff,3px 3px 0 rgba(7,12,28,0.72)!important}",
     "html.p3r-btn-fx #root [role='tab'][aria-selected='true'],html.p3r-btn-fx #root button[aria-pressed='true']:not([class*='_sidebarCol'] *){background:#ffffff!important;color:#061cc4!important;border-color:#070c1c!important;box-shadow:inset 0 2.5px 0 #ff175a,3px 2px 0 #070c1c!important}",
     "html.p3r-btn-fx #root [role='tab'][aria-selected='true'] *,html.p3r-btn-fx #root button[aria-pressed='true']:not([class*='_sidebarCol'] *) *{color:#061cc4!important}",
-    "html.p3r-btn-fx #root button:not(:disabled):active,html.p3r-btn-fx #root [role='button']:not([aria-disabled='true']):active,html.p3r-btn-fx #root [role='tab']:active,html.p3r-btn-fx [role='dialog'] button:not(:disabled):active{transform:scale(0.97)!important}",
-    "html.p3r-btn-fx #root button:focus-visible,html.p3r-btn-fx #root [role='button']:focus-visible,html.p3r-btn-fx #p3r-dsh-dock button:focus-visible,html.p3r-btn-fx #p3r-dsh-wallet:focus-visible,html.p3r-btn-fx #p3r-dsh-moon:focus-visible{outline:2px solid #3cf2ff!important;outline-offset:2px!important}",
+    "html.p3r-btn-fx #root button:not(:disabled):active,html.p3r-btn-fx #root [role='button']:not([aria-disabled='true']):active,html.p3r-btn-fx #root [role='tab']:active,html.p3r-btn-fx [role='dialog']:not(#p3r-bg-preview-dialog) button:not(:disabled):active{transform:scale(0.97)!important}",
+    "html.p3r-btn-fx #root button:focus-visible,html.p3r-btn-fx #root [role='button']:focus-visible,html.p3r-btn-fx #p3r-dsh-dock button:focus-visible,html.p3r-btn-fx #p3r-bg-preview-modal button:focus-visible,html.p3r-btn-fx #p3r-dsh-wallet:focus-visible,html.p3r-btn-fx #p3r-dsh-moon:focus-visible{outline:2px solid #3cf2ff!important;outline-offset:2px!important}",
     "html.p3r-btn-fx [class*='_panelEntryActive']{background:transparent!important;background-color:transparent!important}",
     "html.p3r-btn-fx [class*='_sidebarCol'] button:is([class$='_newSession'],[class*='_newSession '],[class*='_newSession_']){position:relative!important;background:rgba(5,16,58,0.76)!important;background-image:none!important;border:1.5px solid rgba(60,242,255,0.62)!important;border-left:4px solid #3cf2ff!important;border-radius:0!important;clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%);color:#ffffff!important;font-style:italic!important;font-weight:800!important;letter-spacing:.02em;text-shadow:0 1px 4px rgba(0,12,72,0.56)!important;box-shadow:3px 3px 0 rgba(7,12,28,0.68)!important;transition:transform .14s cubic-bezier(0.16,1,0.3,1),background .14s ease,color .12s ease,border-color .14s ease,box-shadow .14s ease!important}",
     "html.p3r-btn-fx [class*='_sidebarCol'] button:is([class$='_newSession'],[class*='_newSession '],[class*='_newSession_']) *{color:inherit!important;font-style:italic!important;text-shadow:inherit!important}",
@@ -420,11 +529,14 @@
   }
 
   /* ========================================================================
-     TWO-STAGE ALIGNED VIDEO BACKGROUND ENGINE (EXPLICIT STATE MACHINE)
-     videoPhase: "idle" | "booting" | "intro" | "loop"
+     BACKDROP ENGINE: BUILT-IN P3R VIDEO + CUSTOM LOCAL IMAGE / VIDEO (IDB)
+     videoPhase: "idle" | "booting" | "intro" | "loop" | "custom"
      ======================================================================== */
+  var BACKDROP_DB_NAME = "p3r_dsh_backdrop_v1";
+  var BACKDROP_DB_STORE = "media";
   var introVid = null;
   var loopVid = null;
+  var bgImg = null;
   var videoPhase = "idle";
   var hostHasIntro = null;
   var introGen = 0;
@@ -433,6 +545,317 @@
   var blobPromises = {};
   var blobUrls = {};
   var videoListenersBound = false;
+  var backdropDbPromise = null;
+  var backdropSyncGen = 0;
+  var mediaPickGen = 0;
+  var bgStatusKey = "";
+  var bgStatusTone = "info";
+  var customMedia = {
+    image: { url: null, name: "", hydrated: false },
+    video: { url: null, name: "", hydrated: false },
+  };
+
+  function normalizeBgTransform(raw) {
+    var x = raw && typeof raw.x === "number" && isFinite(raw.x) ? raw.x : 0;
+    var y = raw && typeof raw.y === "number" && isFinite(raw.y) ? raw.y : 0;
+    var scale = raw && typeof raw.scale === "number" && isFinite(raw.scale) ? raw.scale : 1;
+    return {
+      x: Math.round(Math.max(-150, Math.min(150, x)) * 10) / 10,
+      y: Math.round(Math.max(-150, Math.min(150, y)) * 10) / 10,
+      scale: Math.round(Math.max(0.3, Math.min(3.0, scale)) * 100) / 100,
+    };
+  }
+
+  function getBgTransform(kind) {
+    var k = kind === "image" ? "image" : "video";
+    if (!cfg.bgTransform || typeof cfg.bgTransform !== "object") {
+      cfg.bgTransform = { image: { x: 0, y: 0, scale: 1 }, video: { x: 0, y: 0, scale: 1 } };
+    }
+    return normalizeBgTransform(cfg.bgTransform[k]);
+  }
+
+  function setBgTransform(kind, next) {
+    var k = kind === "image" ? "image" : "video";
+    if (!cfg.bgTransform || typeof cfg.bgTransform !== "object") {
+      cfg.bgTransform = { image: { x: 0, y: 0, scale: 1 }, video: { x: 0, y: 0, scale: 1 } };
+    }
+    cfg.bgTransform[k] = normalizeBgTransform(next);
+  }
+
+  function computeMediaLayoutStyle(mediaW, mediaH, boxW, boxH, transform, isBuiltIn) {
+    var t = normalizeBgTransform(transform);
+    var coverW = 100;
+    var coverH = 100;
+    if (mediaW > 0 && mediaH > 0 && boxW > 0 && boxH > 0) {
+      var mediaAR = mediaW / mediaH;
+      var boxAR = boxW / boxH;
+      if (mediaAR > boxAR) {
+        coverW = (mediaAR / boxAR) * 100;
+        coverH = 100;
+      } else {
+        coverW = 100;
+        coverH = (boxAR / mediaAR) * 100;
+      }
+    }
+    var anchorX = isBuiltIn ? 0 : 50;
+    var anchorY = 50;
+    return {
+      coverW: coverW,
+      coverH: coverH,
+      width: coverW.toFixed(3) + "%",
+      height: coverH.toFixed(3) + "%",
+      left: (anchorX + t.x).toFixed(3) + "%",
+      top: (anchorY + t.y).toFixed(3) + "%",
+      transformOrigin: anchorX + "% " + anchorY + "%",
+      transform: "translate3d(" + (-anchorX) + "%, " + (-anchorY) + "%, 0) scale(" + t.scale.toFixed(3) + ")",
+    };
+  }
+
+  function applyMediaLayout(el, mediaW, mediaH, boxW, boxH, transform, isBuiltIn) {
+    if (!el || !el.style) return null;
+    var lay = computeMediaLayoutStyle(mediaW, mediaH, boxW, boxH, transform, isBuiltIn);
+    el.style.width = lay.width;
+    el.style.height = lay.height;
+    el.style.left = lay.left;
+    el.style.top = lay.top;
+    el.style.transformOrigin = lay.transformOrigin;
+    el.style.transform = lay.transform;
+    return lay;
+  }
+
+  function applyStageBackdropTransform() {
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 800;
+    if (bgImg) {
+      var isCustomImg = Boolean(customMedia.image.url);
+      applyMediaLayout(bgImg, bgImg.naturalWidth || 0, bgImg.naturalHeight || 0, vw, vh, getBgTransform("image"), !isCustomImg);
+    }
+    if (loopVid) {
+      var isCustomVid = Boolean(customMedia.video.url);
+      applyMediaLayout(loopVid, loopVid.videoWidth || 0, loopVid.videoHeight || 0, vw, vh, getBgTransform("video"), !isCustomVid);
+    }
+    if (introVid) {
+      applyMediaLayout(introVid, introVid.videoWidth || 0, introVid.videoHeight || 0, vw, vh, getBgTransform("video"), true);
+    }
+  }
+
+  function validateBackdropFile(kind, file) {
+    var errKey = kind === "image" ? "bgErrUnsupportedImage" : "bgErrUnsupportedVideo";
+    if (!file || typeof file !== "object") return { ok: false, errorKey: errKey };
+    var type = String(file.type || "").trim().toLowerCase();
+    var name = String(file.name || "").trim();
+    if (kind === "image") {
+      if (/svg/i.test(type) || /\.svgz?$/i.test(name)) return { ok: false, errorKey: errKey };
+      if ((type && /^image\//i.test(type)) || (!type && /\.(png|jpe?g|jfif|webp|gif|avif|bmp)$/i.test(name))) {
+        return { ok: true, errorKey: "" };
+      }
+      return { ok: false, errorKey: errKey };
+    }
+    if ((type && /^video\//i.test(type)) || (!type && /\.(mp4|webm|ogg|ogv|mov|m4v)$/i.test(name))) {
+      return { ok: true, errorKey: "" };
+    }
+    return { ok: false, errorKey: errKey };
+  }
+
+  function openBackdropDb() {
+    if (typeof indexedDB === "undefined" || !indexedDB) return Promise.resolve(null);
+    if (!backdropDbPromise) {
+      backdropDbPromise = new Promise(function (resolve) {
+        try {
+          var req = indexedDB.open(BACKDROP_DB_NAME, 1);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            if (db && !db.objectStoreNames.contains(BACKDROP_DB_STORE)) {
+              db.createObjectStore(BACKDROP_DB_STORE);
+            }
+          };
+          req.onsuccess = function () {
+            var db = req.result;
+            if (db) {
+              db.onclose = function () { backdropDbPromise = null; };
+              db.onversionchange = function () {
+                try { db.close(); } catch (e) {}
+                backdropDbPromise = null;
+              };
+            }
+            resolve(db || null);
+          };
+          req.onerror = function () {
+            backdropDbPromise = null;
+            resolve(null);
+          };
+        } catch (e) {
+          backdropDbPromise = null;
+          resolve(null);
+        }
+      });
+    }
+    return backdropDbPromise;
+  }
+
+  function idbGetBackdrop(kind) {
+    return openBackdropDb().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(BACKDROP_DB_STORE, "readonly");
+          var req = tx.objectStore(BACKDROP_DB_STORE).get(kind);
+          req.onsuccess = function () { resolve(req.result || null); };
+          req.onerror = function () { resolve(null); };
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  function idbPutBackdrop(kind, record) {
+    return openBackdropDb().then(function (db) {
+      if (!db) return { ok: false, error: "unavailable" };
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(BACKDROP_DB_STORE, "readwrite");
+          tx.objectStore(BACKDROP_DB_STORE).put(record, kind);
+          tx.oncomplete = function () { resolve({ ok: true, error: "" }); };
+          tx.onerror = function () { resolve({ ok: false, error: (tx.error && tx.error.name) || "write_error" }); };
+          tx.onabort = function () { resolve({ ok: false, error: (tx.error && tx.error.name) || "aborted" }); };
+        } catch (e) {
+          resolve({ ok: false, error: (e && e.name) || "exception" });
+        }
+      });
+    });
+  }
+
+  function idbDeleteBackdrop(kind) {
+    return openBackdropDb().then(function (db) {
+      if (!db) return false;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(BACKDROP_DB_STORE, "readwrite");
+          tx.objectStore(BACKDROP_DB_STORE).delete(kind);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    });
+  }
+
+  function revokeCustomMedia(kind) {
+    var slot = customMedia[kind];
+    if (!slot) return;
+    if (slot.url) {
+      try { URL.revokeObjectURL(slot.url); } catch (e) {}
+      slot.url = null;
+    }
+    slot.name = "";
+  }
+
+  function setCustomMedia(kind, url, name) {
+    var slot = customMedia[kind];
+    if (!slot) return;
+    if (slot.url && slot.url !== url) {
+      try { URL.revokeObjectURL(slot.url); } catch (e) {}
+    }
+    slot.url = url;
+    slot.name = name || "";
+    slot.hydrated = true;
+  }
+
+  function getCustomMediaName(kind) {
+    var slot = customMedia[kind];
+    if (slot && slot.name) return slot.name;
+    return kind === "image" ? cfg.bgCustomImageName : cfg.bgCustomVideoName;
+  }
+
+  function hasCustomBackdrop(kind) {
+    return Boolean((customMedia[kind] && customMedia[kind].url) || getCustomMediaName(kind));
+  }
+
+  function notifyBackdropControls() {
+    if (typeof syncBackdropControlsUi === "function") syncBackdropControlsUi();
+  }
+
+  function setBgStatus(key, tone) {
+    bgStatusKey = key || "";
+    bgStatusTone = tone || "info";
+    notifyBackdropControls();
+  }
+
+  function probeCustomBackdrop(kind, objUrl) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () { finish(false); }, 8000);
+      var probe = null;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (probe && kind === "video") {
+          probe.onloadeddata = null;
+          probe.onloadedmetadata = null;
+          probe.onerror = null;
+          try {
+            probe.removeAttribute("src");
+            probe.load();
+          } catch (e) {}
+        }
+        resolve(Boolean(ok));
+      }
+      if (kind === "image") {
+        probe = new Image();
+        probe.onload = function () { finish((probe.naturalWidth || 0) > 0); };
+        probe.onerror = function () { finish(false); };
+        probe.src = objUrl;
+        return;
+      }
+      probe = document.createElement("video");
+      probe.muted = true;
+      probe.playsInline = true;
+      probe.preload = "auto";
+      probe.onloadeddata = function () { finish((probe.videoWidth || 0) > 0); };
+      probe.onloadedmetadata = function () {
+        if ((probe.videoWidth || 0) > 0 && probe.readyState >= 2) finish(true);
+      };
+      probe.onerror = function () { finish(false); };
+      probe.src = objUrl;
+      try { probe.load(); } catch (e) {}
+    });
+  }
+
+  function hydrateCustomMedia(kind) {
+    var slot = customMedia[kind];
+    if (!slot) return Promise.resolve(false);
+    if (slot.url) return Promise.resolve(true);
+    if (slot.hydrated) return Promise.resolve(false);
+    return idbGetBackdrop(kind).then(function (rec) {
+      if (slot.url) return true;
+      slot.hydrated = true;
+      if (rec && rec.blob) {
+        var objUrl = URL.createObjectURL(rec.blob);
+        var recName = String(rec.name || getCustomMediaName(kind) || (kind === "image" ? "wallpaper" : "video")).slice(0, 260);
+        setCustomMedia(kind, objUrl, recName);
+        if (kind === "image" && !cfg.bgCustomImageName) {
+          cfg.bgCustomImageName = recName;
+          saveCfg();
+        } else if (kind === "video" && !cfg.bgCustomVideoName) {
+          cfg.bgCustomVideoName = recName;
+          saveCfg();
+        }
+        return true;
+      }
+      if (kind === "image" && cfg.bgCustomImageName) {
+        cfg.bgCustomImageName = "";
+        saveCfg();
+      } else if (kind === "video" && cfg.bgCustomVideoName) {
+        cfg.bgCustomVideoName = "";
+        saveCfg();
+      }
+      return false;
+    });
+  }
 
   function resolveVideoSrc(url) {
     if (blobUrls[url]) return Promise.resolve(blobUrls[url]);
@@ -455,15 +878,20 @@
     return blobPromises[url];
   }
 
+  function assignDirectVideoSrc(vid, resolved) {
+    if (!vid || !resolved) return;
+    if (vid.getAttribute("data-p3r-resolved-src") !== resolved) {
+      vid.setAttribute("data-p3r-resolved-src", resolved);
+      vid.src = resolved;
+      try { vid.load(); } catch (e) {}
+    }
+  }
+
   function assignVideoSrc(vid, url, onReady) {
     if (!vid) return;
     resolveVideoSrc(url).then(function (resolved) {
       if (!vid) return;
-      if (vid.getAttribute("data-p3r-resolved-src") !== resolved) {
-        vid.setAttribute("data-p3r-resolved-src", resolved);
-        vid.src = resolved;
-        try { vid.load(); } catch (e) {}
-      }
+      assignDirectVideoSrc(vid, resolved);
       if (typeof onReady === "function") onReady(vid);
     });
   }
@@ -487,15 +915,99 @@
     }
   }
 
+  function applyImageToStage(url, isCustom) {
+    if (!bgImg || !url) return;
+    bgImg.classList.toggle("p3r-custom-media", Boolean(isCustom));
+    if (bgImg.getAttribute("data-p3r-img-src") !== url) {
+      bgImg.setAttribute("data-p3r-img-src", url);
+      bgImg.src = url;
+    }
+    bgImg.style.display = "block";
+    applyStageBackdropTransform();
+  }
+
+  function ensureVideoListeners() {
+    if (videoListenersBound || !introVid || !loopVid) return;
+    videoListenersBound = true;
+    introVid.addEventListener("loadedmetadata", function () {
+      applyStageBackdropTransform();
+    });
+    introVid.addEventListener("ended", function () {
+      if (videoPhase === "intro") switchToLoop(false);
+    });
+    introVid.addEventListener("timeupdate", function () {
+      if (videoPhase !== "intro" || !isFinite(introVid.duration) || introVid.duration <= 0) return;
+      if (introVid.duration - introVid.currentTime <= 0.045) {
+        switchToLoop(false);
+      }
+    });
+    introVid.addEventListener("error", function () {
+      hostHasIntro = false;
+      if (videoPhase === "intro") switchToLoop(true, true);
+    });
+    loopVid.addEventListener("loadedmetadata", function () {
+      applyStageBackdropTransform();
+    });
+    loopVid.addEventListener("error", function () {
+      if (videoPhase !== "custom") return;
+      revokeCustomMedia("video");
+      customMedia.video.hydrated = true;
+      cfg.bgCustomVideoName = "";
+      setBgTransform("video", { x: 0, y: 0, scale: 1 });
+      saveCfg();
+      idbDeleteBackdrop("video");
+      setBgStatus("bgErrDecode", "error");
+      syncBackdropState();
+    });
+    if (bgImg) {
+      bgImg.addEventListener("load", function () {
+        applyStageBackdropTransform();
+      });
+      bgImg.addEventListener("error", function () {
+        var curSrc = bgImg.getAttribute("data-p3r-img-src") || bgImg.src || "";
+        if (customMedia.image.url && curSrc === customMedia.image.url) {
+          revokeCustomMedia("image");
+          customMedia.image.hydrated = true;
+          cfg.bgCustomImageName = "";
+          setBgTransform("image", { x: 0, y: 0, scale: 1 });
+          saveCfg();
+          idbDeleteBackdrop("image");
+          setBgStatus("bgErrDecode", "error");
+          if (cfg.enabled && cfg.bgType === "image") {
+            applyImageToStage(DEFAULT_IMG_URL, false);
+          }
+          return;
+        }
+        if (curSrc === DEFAULT_IMG_URL) {
+          bgImg.style.display = "none";
+        }
+      });
+    }
+    window.addEventListener("pagehide", function () {
+      for (var k in blobUrls) {
+        if (Object.prototype.hasOwnProperty.call(blobUrls, k)) {
+          try { URL.revokeObjectURL(blobUrls[k]); } catch (e) {}
+        }
+      }
+      blobUrls = {};
+      blobPromises = {};
+      revokeCustomMedia("image");
+      revokeCustomMedia("video");
+    });
+  }
+
   function switchToLoop(immediate, restartLoop) {
+    if (cfg.bgType !== "video" || customMedia.video.url) return;
     if (videoPhase === "loop" && !restartLoop) return;
     videoPhase = "loop";
     introGen++;
     clearIntroHooks();
     if (!loopVid) return;
+    loopVid.classList.remove("p3r-custom-media");
+    loopVid.style.display = "block";
 
     assignVideoSrc(loopVid, LOOP_URL, function () {
-      if (!loopVid || videoPhase !== "loop") return;
+      if (!loopVid || videoPhase !== "loop" || cfg.bgType !== "video") return;
       try {
         if (restartLoop || (Math.abs((loopVid.currentTime || 0) - 0) > 0.12 && loopVid.paused)) {
           loopVid.currentTime = 0;
@@ -530,7 +1042,17 @@
   }
 
   function playIntroSequence() {
-    if (!introVid || !loopVid) return;
+    if (!introVid || !loopVid || cfg.bgType !== "video") return;
+    if (customMedia.video.url) {
+      try { loopVid.currentTime = 0; } catch (e) {}
+      if (cfg.enabled) safePlay(loopVid);
+      return;
+    }
+    if (cfg.bgCustomVideoName && !customMedia.video.hydrated) {
+      syncBackdropState();
+      return;
+    }
+    ensureVideoListeners();
     // Host reported no intro clip (or previous load failed): restart loop cleanly without 404 or flash.
     if (hostHasIntro === false) {
       switchToLoop(true, true);
@@ -579,40 +1101,15 @@
     }, 8500);
   }
 
-  // Started lazily the first time the skin is enabled, so a disabled skin never
-  // downloads the backdrop videos into memory.
+  // Started lazily the first time built-in video backdrop is active, so disabled
+  // or static-image/custom-video modes never download the default videos into memory.
   function initVideoLifecycle() {
-    if (videoPhase !== "idle" || !loopVid || !introVid) return;
+    if (videoPhase !== "idle" || !loopVid || !introVid || cfg.bgType !== "video") return;
+    ensureVideoListeners();
     videoPhase = "booting";
 
-    if (!videoListenersBound) {
-      videoListenersBound = true;
-      introVid.addEventListener("ended", function () {
-        if (videoPhase === "intro") switchToLoop(false);
-      });
-      introVid.addEventListener("timeupdate", function () {
-        if (videoPhase !== "intro" || !isFinite(introVid.duration) || introVid.duration <= 0) return;
-        if (introVid.duration - introVid.currentTime <= 0.045) {
-          switchToLoop(false);
-        }
-      });
-      introVid.addEventListener("error", function () {
-        hostHasIntro = false;
-        if (videoPhase === "intro") switchToLoop(true, true);
-      });
-      window.addEventListener("pagehide", function () {
-        for (var k in blobUrls) {
-          if (Object.prototype.hasOwnProperty.call(blobUrls, k)) {
-            try { URL.revokeObjectURL(blobUrls[k]); } catch (e) {}
-          }
-        }
-        blobUrls = {};
-        blobPromises = {};
-      });
-    }
-
     assignVideoSrc(loopVid, LOOP_URL, function () {
-      if (videoPhase === "loop" && cfg.enabled && loopVid && loopVid.paused) {
+      if (videoPhase === "loop" && cfg.enabled && cfg.bgType === "video" && loopVid && loopVid.paused) {
         safePlay(loopVid);
       }
     });
@@ -627,7 +1124,7 @@
         if (data && typeof data.hasIntro === "boolean") {
           hostHasIntro = data.hasIntro;
         }
-        if (bootGen !== introGen || videoPhase !== "booting") return;
+        if (bootGen !== introGen || videoPhase !== "booting" || cfg.bgType !== "video") return;
         var played = Boolean(data && data.introPlayed);
         if (hostHasIntro === false) {
           // Host reports no intro clip installed: skip the doomed request.
@@ -643,7 +1140,7 @@
         }
       })
       .catch(function () {
-        if (bootGen !== introGen || videoPhase !== "booting") return;
+        if (bootGen !== introGen || videoPhase !== "booting" || cfg.bgType !== "video") return;
         // Fallback when opened without host route
         var seen = false;
         try { seen = sessionStorage.getItem("p3r_dsh_intro_seen") === "1"; } catch (e) {}
@@ -654,6 +1151,191 @@
           switchToLoop(true);
         }
       });
+  }
+
+  function applyCustomVideoToStage() {
+    if (!loopVid || !customMedia.video.url) return;
+    ensureVideoListeners();
+    introGen++;
+    clearIntroHooks();
+    if (introVid) {
+      introVid.style.display = "none";
+      try { introVid.pause(); } catch (e) {}
+    }
+    if (bgImg) bgImg.style.display = "none";
+    videoPhase = "custom";
+    loopVid.classList.add("p3r-custom-media");
+    loopVid.style.display = "block";
+    assignDirectVideoSrc(loopVid, customMedia.video.url);
+    applyStageBackdropTransform();
+    if (cfg.enabled) safePlay(loopVid);
+  }
+
+  function activateBuiltInVideo() {
+    if (!loopVid || !introVid) return;
+    ensureVideoListeners();
+    if (bgImg) bgImg.style.display = "none";
+    loopVid.classList.remove("p3r-custom-media");
+    loopVid.style.display = "block";
+    applyStageBackdropTransform();
+    if (videoPhase === "idle") {
+      initVideoLifecycle();
+    } else if (videoPhase === "custom") {
+      switchToLoop(true, true);
+    } else if (videoPhase === "loop") {
+      assignVideoSrc(loopVid, LOOP_URL, function () {
+        if (videoPhase === "loop" && cfg.enabled && cfg.bgType === "video" && loopVid && loopVid.paused) {
+          safePlay(loopVid);
+        }
+      });
+    } else if (videoPhase === "intro") {
+      introVid.style.display = "block";
+      if (introVid.paused) safePlay(introVid);
+    }
+  }
+
+  function syncBackdropState() {
+    var gen = ++backdropSyncGen;
+    notifyBackdropControls();
+    if (!cfg.enabled) {
+      if (introVid && !introVid.paused) try { introVid.pause(); } catch (e) {}
+      if (loopVid && !loopVid.paused) try { loopVid.pause(); } catch (e) {}
+      return;
+    }
+
+    if (cfg.bgType === "image") {
+      if (videoPhase === "booting" || videoPhase === "intro") {
+        introGen++;
+        clearIntroHooks();
+        videoPhase = "idle";
+      }
+      if (introVid) {
+        introVid.style.display = "none";
+        try { introVid.pause(); } catch (e) {}
+      }
+      if (loopVid) {
+        loopVid.style.display = "none";
+        try { loopVid.pause(); } catch (e) {}
+      }
+      if (customMedia.image.url) {
+        applyImageToStage(customMedia.image.url, true);
+        return;
+      }
+      if (cfg.bgCustomImageName && !customMedia.image.hydrated) {
+        if (bgImg) bgImg.style.display = "none";
+        hydrateCustomMedia("image").then(function (ok) {
+          if (gen !== backdropSyncGen || !cfg.enabled || cfg.bgType !== "image") return;
+          if (ok && customMedia.image.url) {
+            applyImageToStage(customMedia.image.url, true);
+          } else {
+            applyImageToStage(DEFAULT_IMG_URL, false);
+          }
+          notifyBackdropControls();
+        });
+        return;
+      }
+      applyImageToStage(DEFAULT_IMG_URL, false);
+      return;
+    }
+
+    // cfg.bgType === "video"
+    if (bgImg) bgImg.style.display = "none";
+    if (customMedia.video.url) {
+      applyCustomVideoToStage();
+      return;
+    }
+    if (cfg.bgCustomVideoName && !customMedia.video.hydrated) {
+      if (introVid) {
+        introVid.style.display = "none";
+        try { introVid.pause(); } catch (e) {}
+      }
+      hydrateCustomMedia("video").then(function (ok) {
+        if (gen !== backdropSyncGen || !cfg.enabled || cfg.bgType !== "video") return;
+        if (ok && customMedia.video.url) {
+          applyCustomVideoToStage();
+        } else {
+          activateBuiltInVideo();
+        }
+        notifyBackdropControls();
+      });
+      return;
+    }
+    activateBuiltInVideo();
+  }
+
+  function prepareBackdropFilePick(file, targetKind) {
+    var kind = targetKind === "image" ? "image" : "video";
+    var check = validateBackdropFile(kind, file);
+    if (!check.ok) {
+      setBgStatus(check.errorKey, "error");
+      return Promise.resolve({ ok: false, errorKey: check.errorKey });
+    }
+    var pickGen = ++mediaPickGen;
+    setBgStatus("bgLoading", "info");
+    var objUrl = URL.createObjectURL(file);
+    return probeCustomBackdrop(kind, objUrl).then(function (ok) {
+      if (pickGen !== mediaPickGen) {
+        try { URL.revokeObjectURL(objUrl); } catch (e) {}
+        return { ok: false, cancelled: true };
+      }
+      if (!ok) {
+        try { URL.revokeObjectURL(objUrl); } catch (e) {}
+        setBgStatus("bgErrDecode", "error");
+        return { ok: false, errorKey: "bgErrDecode" };
+      }
+      setBgStatus("", "info");
+      var fileName = String(file.name || (kind === "image" ? "wallpaper" : "video")).slice(0, 260);
+      return { ok: true, kind: kind, file: file, url: objUrl, name: fileName, pickGen: pickGen };
+    });
+  }
+
+  function commitBackdropFile(kind, file, objUrl, transform, pickGen) {
+    var k = kind === "image" ? "image" : "video";
+    var fileName = String((file && file.name) || (k === "image" ? "wallpaper" : "video")).slice(0, 260);
+    setCustomMedia(k, objUrl, fileName);
+    if (k === "image") cfg.bgCustomImageName = fileName;
+    else cfg.bgCustomVideoName = fileName;
+    cfg.bgType = k;
+    setBgTransform(k, transform || { x: 0, y: 0, scale: 1 });
+    saveCfg();
+    setBgStatus("", "info");
+    syncBackdropState();
+    var blob = file && typeof file.slice === "function" ? file.slice(0, file.size, file.type || "") : file;
+    return idbPutBackdrop(k, {
+      blob: blob,
+      name: fileName,
+      mime: (file && file.type) || "",
+      updatedAt: Date.now(),
+    }).then(function (saved) {
+      if ((pickGen === undefined || pickGen === mediaPickGen) && (!saved || !saved.ok)) {
+        setBgStatus("bgWarnSessionOnly", "warn");
+      }
+      return true;
+    });
+  }
+
+  function handleBackdropFilePick(file, targetKind) {
+    return prepareBackdropFilePick(file, targetKind).then(function (res) {
+      if (!res || !res.ok) return false;
+      return commitBackdropFile(res.kind, res.file, res.url, { x: 0, y: 0, scale: 1 }, res.pickGen);
+    });
+  }
+
+  function clearCustomBackdrop(kind) {
+    var k = kind === "image" ? "image" : "video";
+    mediaPickGen++;
+    revokeCustomMedia(k);
+    customMedia[k].hydrated = true;
+    setBgTransform(k, { x: 0, y: 0, scale: 1 });
+    if (k === "image") {
+      cfg.bgCustomImageName = "";
+    } else {
+      cfg.bgCustomVideoName = "";
+    }
+    saveCfg();
+    setBgStatus("", "info");
+    idbDeleteBackdrop(k);
+    syncBackdropState();
   }
 
   /* ========================================================================
@@ -918,7 +1600,7 @@
       html.classList.remove("p3r-modal-open");
       return;
     }
-    var dialogs = document.querySelectorAll("[role='dialog']:not(#p3r-dsh-card), [role='alertdialog']");
+    var dialogs = document.querySelectorAll("[role='dialog']:not(#p3r-dsh-card):not(#p3r-bg-preview-dialog), [role='alertdialog']");
     var hasModal = false;
     for (var i = 0; i < dialogs.length; i++) {
       var d = dialogs[i];
@@ -950,7 +1632,7 @@
 
   function isExcludedOverlay(el) {
     if (!el) return true;
-    if (el.closest("#p3r-dsh-stage") || el.closest("#p3r-dsh-watermark") || el.closest("#p3r-dsh-dock") || el.closest("#p3r-dsh-wallet") || el.closest("#p3r-dsh-moon") || el.closest("#p3r-effort-float") || el.closest("#p3r-effort-canvas") || el.closest(".p3r-effort-rail")) return true;
+    if (el.closest("#p3r-dsh-stage") || el.closest("#p3r-dsh-watermark") || el.closest("#p3r-dsh-dock") || el.closest("#p3r-bg-preview-modal") || el.closest("#p3r-dsh-wallet") || el.closest("#p3r-dsh-moon") || el.closest("#p3r-effort-float") || el.closest("#p3r-effort-canvas") || el.closest(".p3r-effort-rail")) return true;
     if (
       el.matches("[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox'],[role='tooltip'],[data-radix-popper-content-wrapper],[class*='_overlayAnchor'],[class*='_float_'],[class*='_bannerWrap'],.dshwv-root,.dshwv-menu") ||
       el.closest("[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox'],[role='tooltip'],[data-radix-popper-content-wrapper],[class*='_overlayAnchor'],[class*='_float_'],[class*='_bannerWrap'],.dshwv-root,.dshwv-menu")
@@ -1337,6 +2019,12 @@
       "keydown",
       function (e) {
         if (e.key === "Escape") {
+          if (previewState) {
+            e.preventDefault();
+            e.stopPropagation();
+            closeBackdropPreview(false);
+            return;
+          }
           if (cfg.dockExpanded) {
             setDockExpanded(false);
             return;
@@ -3008,7 +3696,35 @@
 
   var P3R_I18N = {
     zh: {
-      enabled: "启用动态视频背景",
+      enabled: "启用自定义背景",
+      enabledSub: "关闭后恢复应用默认外观",
+      bgType: "背景类型",
+      bgTypeImage: "静态图片",
+      bgTypeVideo: "动态视频",
+      bgPickImage: "选择本地图片",
+      bgChangeImage: "更换图片",
+      bgPickVideo: "选择本地视频",
+      bgChangeVideo: "更换视频",
+      bgClearImage: "恢复默认",
+      bgResetVideo: "恢复默认",
+      bgDefaultImage: "默认：P3R 静态壁纸",
+      bgDefaultVideo: "默认：P3R 水下动态视频",
+      bgAdjust: "预览与调整位置/大小",
+      bgSubmenuToggle: "展开或收起自定义背景设置",
+      pvTitle: "背景预览与调整",
+      pvScale: "缩放大小",
+      pvOffsetX: "水平位置",
+      pvOffsetY: "垂直位置",
+      pvHint: "拖动预览画面调整位置 · 滚轮或滑块缩放大小 · 双击重置",
+      pvReset: "重置",
+      pvCancel: "取消",
+      pvApply: "应用",
+      bgCurrentPrefix: "已选：",
+      bgLoading: "正在加载本地文件…",
+      bgErrUnsupportedImage: "请选择常见的本地图片（PNG / JPG / WebP / GIF 等）",
+      bgErrUnsupportedVideo: "请选择浏览器支持的本地视频（MP4 / WebM / MOV 等）",
+      bgErrDecode: "该文件无法解码，请更换其他图片或视频",
+      bgWarnSessionOnly: "已应用（浏览器存储空间受限，刷新后需重新选择）",
       chatGlass: "会话区毛玻璃",
       chatScrim: "主区深蓝护眼衬底",
       sidebarGlass: "左侧菜单毛玻璃",
@@ -3023,6 +3739,7 @@
       peek: "全景预览",
       restore: "恢复界面",
       replay: "重播落水",
+      replayVideo: "重播视频",
       resetPos: "重置位置",
       close: "收起",
       pillTitle: "Persona 3 Reload 设置（按住拖拽可移动位置）",
@@ -3036,7 +3753,35 @@
       walletRefreshFailed: "余额暂不可用（点击重试 / 按住拖拽移动）"
     },
     en: {
-      enabled: "Dynamic Video Backdrop",
+      enabled: "Enable Custom Backdrop",
+      enabledSub: "Turn off to restore default appearance",
+      bgType: "Backdrop Type",
+      bgTypeImage: "Static Image",
+      bgTypeVideo: "Dynamic Video",
+      bgPickImage: "Choose Local Image",
+      bgChangeImage: "Change Image",
+      bgPickVideo: "Choose Local Video",
+      bgChangeVideo: "Change Video",
+      bgClearImage: "Use Default",
+      bgResetVideo: "Use Default",
+      bgDefaultImage: "Default: P3R static wallpaper",
+      bgDefaultVideo: "Default: P3R underwater loop",
+      bgAdjust: "Preview & Adjust Framing",
+      bgSubmenuToggle: "Expand or collapse backdrop options",
+      pvTitle: "Backdrop Preview & Framing",
+      pvScale: "Scale",
+      pvOffsetX: "Horizontal",
+      pvOffsetY: "Vertical",
+      pvHint: "Drag preview to pan · Wheel or slider to resize · Double-click to reset",
+      pvReset: "Reset",
+      pvCancel: "Cancel",
+      pvApply: "Apply",
+      bgCurrentPrefix: "File: ",
+      bgLoading: "Loading local file…",
+      bgErrUnsupportedImage: "Please choose a standard image (PNG / JPG / WebP / GIF)",
+      bgErrUnsupportedVideo: "Please choose a supported video (MP4 / WebM / MOV)",
+      bgErrDecode: "Could not decode this file. Try another image or video.",
+      bgWarnSessionOnly: "Applied for this session only (local storage unavailable or full)",
       chatGlass: "Chat Frosted Glass",
       chatScrim: "Chat Deep-Blue Scrim",
       sidebarGlass: "Sidebar Frosted Glass",
@@ -3051,6 +3796,7 @@
       peek: "Peek Backdrop",
       restore: "Restore UI",
       replay: "Replay Intro",
+      replayVideo: "Replay Video",
       resetPos: "Reset Pos",
       close: "Close",
       pillTitle: "Persona 3 Reload Settings (Drag to move)",
@@ -3064,7 +3810,35 @@
       walletRefreshFailed: "Balance unavailable (Click to retry / Drag to move)"
     },
     ja: {
-      enabled: "動的ビデオ背景を有効化",
+      enabled: "カスタム背景を有効化",
+      enabledSub: "オフでアプリの既定外観に戻ります",
+      bgType: "背景タイプ",
+      bgTypeImage: "静止画像",
+      bgTypeVideo: "動画背景",
+      bgPickImage: "ローカル画像を選択",
+      bgChangeImage: "画像を変更",
+      bgPickVideo: "ローカル動画を選択",
+      bgChangeVideo: "動画を変更",
+      bgClearImage: "既定に戻す",
+      bgResetVideo: "既定に戻す",
+      bgDefaultImage: "既定：P3R 静止壁紙",
+      bgDefaultVideo: "既定：P3R 水中ループ動画",
+      bgAdjust: "プレビュー・位置とサイズ調整",
+      bgSubmenuToggle: "背景設定サブメニューを開閉",
+      pvTitle: "背景プレビューと調整",
+      pvScale: "拡大・縮小",
+      pvOffsetX: "横位置",
+      pvOffsetY: "縦位置",
+      pvHint: "ドラッグで位置調整 · ホイール/スライダーでサイズ調整 · ダブルクリックで初期化",
+      pvReset: "リセット",
+      pvCancel: "キャンセル",
+      pvApply: "適用",
+      bgCurrentPrefix: "選択中：",
+      bgLoading: "ローカルファイルを読み込み中…",
+      bgErrUnsupportedImage: "一般的な画像ファイルを選択してください（PNG / JPG / WebP 等）",
+      bgErrUnsupportedVideo: "再生可能な動画ファイルを選択してください（MP4 / WebM / MOV 等）",
+      bgErrDecode: "このファイルを読み込めませんでした。別のファイルをお試しください",
+      bgWarnSessionOnly: "今回のセッションのみ適用（ローカル保存容量の上限または利用不可）",
       chatGlass: "チャットすりガラス",
       chatScrim: "チャット濃紺スクリーム",
       sidebarGlass: "サイドバーすりガラス",
@@ -3079,6 +3853,7 @@
       peek: "背景プレビュー",
       restore: "UI を復元",
       replay: "導入を再再生",
+      replayVideo: "動画を再再生",
       resetPos: "位置リセット",
       close: "閉じる",
       pillTitle: "Persona 3 Reload 設定（ドラッグで移動）",
@@ -3183,6 +3958,21 @@
       }
       var alphaVal = document.getElementById("p3r-alpha-val");
       if (alphaVal) alphaVal.textContent = formatAlphaText(cfg.panelAlpha);
+      syncBackdropControlsUi();
+    }
+
+    if (previewModalEl) {
+      var pvNodes = previewModalEl.querySelectorAll("[data-p3r-i18n]");
+      for (var p = 0; p < pvNodes.length; p++) {
+        var pk = pvNodes[p].getAttribute("data-p3r-i18n");
+        if (pk) pvNodes[p].textContent = tr(pk);
+      }
+      if (previewState && previewState.isBuiltIn) {
+        var pvFileEl = document.getElementById("p3r-pv-file-name");
+        if (pvFileEl) {
+          pvFileEl.textContent = tr(previewState.kind === "image" ? "bgDefaultImage" : "bgDefaultVideo");
+        }
+      }
     }
 
     var pill = document.getElementById("p3r-dsh-pill");
@@ -3243,8 +4033,460 @@
   }
 
   /* ========================================================================
+     INTERACTIVE BACKDROP PREVIEW & FRAMING MODAL
+     ======================================================================== */
+  var previewModalEl = null;
+  var previewState = null;
+
+  function formatSignedPct(num) {
+    var r = Math.round(num || 0);
+    return (r > 0 ? "+" : "") + r + "%";
+  }
+
+  function layoutPreviewViewport() {
+    if (!previewModalEl || !previewState) return;
+    var wrap = document.getElementById("p3r-pv-stage-wrap");
+    var vp = document.getElementById("p3r-pv-viewport");
+    var sbGuide = document.getElementById("p3r-pv-sidebar-guide");
+    if (!vp) return;
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 800;
+    var ar = Math.max(0.4, Math.min(3.5, vw / vh));
+    var wrapRect = wrap ? wrap.getBoundingClientRect() : null;
+    var maxW = Math.max(220, Math.floor((wrapRect && wrapRect.width > 40 ? wrapRect.width : Math.min(680, vw - 88)) - 22));
+    var maxH = Math.max(150, Math.min(Math.round(vh * 0.48), 370));
+    var vpW = maxW;
+    var vpH = Math.round(vpW / ar);
+    if (vpH > maxH) {
+      vpH = maxH;
+      vpW = Math.round(vpH * ar);
+    }
+    vpW = Math.max(180, vpW);
+    vpH = Math.max(120, vpH);
+    previewState.vpW = vpW;
+    previewState.vpH = vpH;
+    vp.style.width = vpW + "px";
+    vp.style.height = vpH + "px";
+    if (sbGuide) {
+      var sb = document.querySelector("[class*='_sidebarCol']");
+      var sbRatio = sb ? Math.max(0, Math.min(0.45, sb.getBoundingClientRect().width / vw)) : 0.2;
+      sbGuide.style.width = (sbRatio * 100).toFixed(1) + "%";
+      sbGuide.style.display = sbRatio > 0.02 ? "block" : "none";
+    }
+  }
+
+  function syncPreviewMediaLayout() {
+    if (!previewModalEl || !previewState) return;
+    var pvImg = document.getElementById("p3r-pv-img");
+    var pvVid = document.getElementById("p3r-pv-vid");
+    var activeEl = previewState.kind === "image" ? pvImg : pvVid;
+    if (activeEl) {
+      applyMediaLayout(
+        activeEl,
+        previewState.mediaW,
+        previewState.mediaH,
+        previewState.vpW,
+        previewState.vpH,
+        previewState.draft,
+        previewState.isBuiltIn
+      );
+    }
+    var d = previewState.draft;
+    var scalePct = Math.round(d.scale * 100);
+    var readout = document.getElementById("p3r-pv-readout");
+    if (readout) {
+      readout.textContent = scalePct + "% · X " + formatSignedPct(d.x) + " · Y " + formatSignedPct(d.y);
+    }
+    var rngScale = document.getElementById("p3r-pv-scale");
+    var valScale = document.getElementById("p3r-pv-scale-val");
+    var rngX = document.getElementById("p3r-pv-x");
+    var valX = document.getElementById("p3r-pv-x-val");
+    var rngY = document.getElementById("p3r-pv-y");
+    var valY = document.getElementById("p3r-pv-y-val");
+    if (rngScale) rngScale.value = String(scalePct);
+    if (valScale) valScale.textContent = scalePct + "%";
+    if (rngX) rngX.value = String(Math.round(d.x));
+    if (valX) valX.textContent = formatSignedPct(d.x);
+    if (rngY) rngY.value = String(Math.round(d.y));
+    if (valY) valY.textContent = formatSignedPct(d.y);
+  }
+
+  function closeBackdropPreview(commit) {
+    var st = previewState;
+    previewState = null;
+    if (previewModalEl) {
+      previewModalEl.classList.remove("open");
+      var pvImg = document.getElementById("p3r-pv-img");
+      var pvVid = document.getElementById("p3r-pv-vid");
+      if (pvImg) {
+        pvImg.removeAttribute("src");
+        pvImg.style.display = "none";
+      }
+      if (pvVid) {
+        try { pvVid.pause(); } catch (e) {}
+        pvVid.removeAttribute("src");
+        try { pvVid.load(); } catch (e) {}
+        pvVid.style.display = "none";
+      }
+    }
+    if (!st) return;
+    if (commit) {
+      if (st.mode === "pick") {
+        commitBackdropFile(st.kind, st.file, st.url, st.draft, st.pickGen);
+      } else {
+        setBgTransform(st.kind, st.draft);
+        saveCfg();
+        applyStageBackdropTransform();
+      }
+    } else if (st.mode === "pick" && st.url) {
+      try { URL.revokeObjectURL(st.url); } catch (e) {}
+    }
+  }
+
+  function ensurePreviewModal() {
+    if (previewModalEl) return previewModalEl;
+    previewModalEl = document.createElement("div");
+    previewModalEl.id = "p3r-bg-preview-modal";
+    previewModalEl.innerHTML =
+      '<div id="p3r-bg-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="p3r-pv-title">' +
+      '  <div class="p3r-pv-head">' +
+      '    <span id="p3r-pv-title" data-p3r-i18n="pvTitle">' + tr("pvTitle") + '</span>' +
+      '    <div class="p3r-pv-head-right">' +
+      '      <span class="p3r-card-tag"><span>FRAMING</span></span>' +
+      '      <button type="button" class="p3r-pv-close" id="p3r-pv-close" aria-label="Close">×</button>' +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="p3r-pv-file" id="p3r-pv-file-name"></div>' +
+      '  <div class="p3r-pv-stage-wrap" id="p3r-pv-stage-wrap">' +
+      '    <div id="p3r-pv-viewport">' +
+      '      <img id="p3r-pv-img" class="p3r-pv-media" alt="" aria-hidden="true">' +
+      '      <video id="p3r-pv-vid" class="p3r-pv-media" muted playsinline loop preload="auto"></video>' +
+      '      <div class="p3r-pv-guides" aria-hidden="true">' +
+      '        <div class="p3r-pv-sidebar-guide" id="p3r-pv-sidebar-guide"></div>' +
+      '        <div class="p3r-pv-cross-h"></div>' +
+      '        <div class="p3r-pv-cross-v"></div>' +
+      "      </div>" +
+      '      <div id="p3r-pv-readout">100% · X 0% · Y 0%</div>' +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="p3r-pv-controls">' +
+      '    <div class="p3r-slider-wrap">' +
+      '      <div class="p3r-slider-head"><span data-p3r-i18n="pvScale">' + tr("pvScale") + '</span><b id="p3r-pv-scale-val">100%</b></div>' +
+      '      <input type="range" id="p3r-pv-scale" min="30" max="300" step="1" value="100">' +
+      "    </div>" +
+      '    <div class="p3r-pv-xy">' +
+      '      <div class="p3r-slider-wrap">' +
+      '        <div class="p3r-slider-head"><span data-p3r-i18n="pvOffsetX">' + tr("pvOffsetX") + '</span><b id="p3r-pv-x-val">0%</b></div>' +
+      '        <input type="range" id="p3r-pv-x" min="-150" max="150" step="1" value="0">' +
+      "      </div>" +
+      '      <div class="p3r-slider-wrap">' +
+      '        <div class="p3r-slider-head"><span data-p3r-i18n="pvOffsetY">' + tr("pvOffsetY") + '</span><b id="p3r-pv-y-val">0%</b></div>' +
+      '        <input type="range" id="p3r-pv-y" min="-150" max="150" step="1" value="0">' +
+      "      </div>" +
+      "    </div>" +
+      '    <div class="p3r-pv-hint" data-p3r-i18n="pvHint">' + tr("pvHint") + "</div>" +
+      "  </div>" +
+      '  <div class="p3r-pv-footer">' +
+      '    <button type="button" class="p3r-pv-btn" id="p3r-pv-reset"><span data-p3r-i18n="pvReset">' + tr("pvReset") + '</span></button>' +
+      '    <div class="p3r-pv-footer-right">' +
+      '      <button type="button" class="p3r-pv-btn" id="p3r-pv-cancel"><span data-p3r-i18n="pvCancel">' + tr("pvCancel") + '</span></button>' +
+      '      <button type="button" class="p3r-pv-btn primary" id="p3r-pv-apply"><span data-p3r-i18n="pvApply">' + tr("pvApply") + '</span></button>' +
+      "    </div>" +
+      "  </div>" +
+      "</div>";
+    document.body.appendChild(previewModalEl);
+
+    var vp = document.getElementById("p3r-pv-viewport");
+    var pvImg = document.getElementById("p3r-pv-img");
+    var pvVid = document.getElementById("p3r-pv-vid");
+    var rngScale = document.getElementById("p3r-pv-scale");
+    var rngX = document.getElementById("p3r-pv-x");
+    var rngY = document.getElementById("p3r-pv-y");
+
+    pvImg.addEventListener("load", function () {
+      if (!previewState || previewState.kind !== "image") return;
+      previewState.mediaW = pvImg.naturalWidth || 0;
+      previewState.mediaH = pvImg.naturalHeight || 0;
+      syncPreviewMediaLayout();
+    });
+
+    pvVid.addEventListener("loadedmetadata", function () {
+      if (!previewState || previewState.kind !== "video") return;
+      previewState.mediaW = pvVid.videoWidth || 0;
+      previewState.mediaH = pvVid.videoHeight || 0;
+      syncPreviewMediaLayout();
+    });
+
+    var activePointer = null;
+    vp.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || !previewState || activePointer !== null) return;
+      activePointer = e.pointerId;
+      var startX = e.clientX;
+      var startY = e.clientY;
+      var origX = previewState.draft.x;
+      var origY = previewState.draft.y;
+      vp.classList.add("p3r-dragging");
+      if (typeof vp.setPointerCapture === "function") {
+        try { vp.setPointerCapture(activePointer); } catch (err) {}
+      }
+
+      function onMove(ev) {
+        if (!previewState || ev.pointerId !== activePointer) return;
+        var dx = ev.clientX - startX;
+        var dy = ev.clientY - startY;
+        var vpW = Math.max(1, previewState.vpW);
+        var vpH = Math.max(1, previewState.vpH);
+        previewState.draft = normalizeBgTransform({
+          x: origX + (dx / vpW) * 100,
+          y: origY + (dy / vpH) * 100,
+          scale: previewState.draft.scale,
+        });
+        syncPreviewMediaLayout();
+      }
+
+      function onEnd(ev) {
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== activePointer) return;
+        var pid = activePointer;
+        activePointer = null;
+        vp.classList.remove("p3r-dragging");
+        window.removeEventListener("pointermove", onMove, true);
+        window.removeEventListener("pointerup", onEnd, true);
+        window.removeEventListener("pointercancel", onEnd, true);
+        window.removeEventListener("blur", onEnd);
+        if (typeof vp.releasePointerCapture === "function") {
+          try { vp.releasePointerCapture(pid); } catch (err) {}
+        }
+      }
+
+      window.addEventListener("pointermove", onMove, true);
+      window.addEventListener("pointerup", onEnd, true);
+      window.addEventListener("pointercancel", onEnd, true);
+      window.addEventListener("blur", onEnd);
+    });
+
+    vp.addEventListener(
+      "wheel",
+      function (e) {
+        if (!previewState) return;
+        e.preventDefault();
+        var step = e.deltaY < 0 ? 0.06 : -0.06;
+        previewState.draft = normalizeBgTransform({
+          x: previewState.draft.x,
+          y: previewState.draft.y,
+          scale: previewState.draft.scale + step,
+        });
+        syncPreviewMediaLayout();
+      },
+      { passive: false }
+    );
+
+    vp.addEventListener("dblclick", function () {
+      if (!previewState) return;
+      previewState.draft = { x: 0, y: 0, scale: 1 };
+      syncPreviewMediaLayout();
+    });
+
+    rngScale.addEventListener("input", function () {
+      if (!previewState) return;
+      previewState.draft = normalizeBgTransform({
+        x: previewState.draft.x,
+        y: previewState.draft.y,
+        scale: (parseFloat(rngScale.value) || 100) / 100,
+      });
+      syncPreviewMediaLayout();
+    });
+
+    rngX.addEventListener("input", function () {
+      if (!previewState) return;
+      previewState.draft = normalizeBgTransform({
+        x: parseFloat(rngX.value) || 0,
+        y: previewState.draft.y,
+        scale: previewState.draft.scale,
+      });
+      syncPreviewMediaLayout();
+    });
+
+    rngY.addEventListener("input", function () {
+      if (!previewState) return;
+      previewState.draft = normalizeBgTransform({
+        x: previewState.draft.x,
+        y: parseFloat(rngY.value) || 0,
+        scale: previewState.draft.scale,
+      });
+      syncPreviewMediaLayout();
+    });
+
+    document.getElementById("p3r-pv-reset").addEventListener("click", function () {
+      if (!previewState) return;
+      previewState.draft = { x: 0, y: 0, scale: 1 };
+      syncPreviewMediaLayout();
+    });
+
+    document.getElementById("p3r-pv-cancel").addEventListener("click", function () {
+      closeBackdropPreview(false);
+    });
+
+    document.getElementById("p3r-pv-close").addEventListener("click", function () {
+      closeBackdropPreview(false);
+    });
+
+    document.getElementById("p3r-pv-apply").addEventListener("click", function () {
+      closeBackdropPreview(true);
+    });
+
+    previewModalEl.addEventListener("click", function (e) {
+      if (e.target === previewModalEl) closeBackdropPreview(false);
+    });
+
+    window.addEventListener("pagehide", function () {
+      if (previewState && previewState.mode === "pick" && previewState.url) {
+        try { URL.revokeObjectURL(previewState.url); } catch (e) {}
+      }
+      previewState = null;
+    });
+
+    return previewModalEl;
+  }
+
+  function openBackdropPreview(opts) {
+    if (!opts || !opts.url) return;
+    if (previewState) closeBackdropPreview(false);
+    ensurePreviewModal();
+    var kind = opts.kind === "image" ? "image" : "video";
+    previewState = {
+      mode: opts.mode === "pick" ? "pick" : "adjust",
+      kind: kind,
+      url: opts.url,
+      name: opts.name || "",
+      isBuiltIn: Boolean(opts.isBuiltIn),
+      file: opts.file || null,
+      pickGen: opts.pickGen,
+      draft: normalizeBgTransform(opts.transform),
+      mediaW: 0,
+      mediaH: 0,
+      vpW: 320,
+      vpH: 200,
+    };
+
+    var fileEl = document.getElementById("p3r-pv-file-name");
+    if (fileEl) {
+      fileEl.textContent = previewState.name;
+      fileEl.title = previewState.name;
+    }
+
+    var pvImg = document.getElementById("p3r-pv-img");
+    var pvVid = document.getElementById("p3r-pv-vid");
+    if (kind === "image") {
+      try { pvVid.pause(); } catch (e) {}
+      pvVid.removeAttribute("src");
+      pvVid.style.display = "none";
+      pvImg.style.display = "block";
+      pvImg.src = opts.url;
+      if (pvImg.complete && pvImg.naturalWidth > 0) {
+        previewState.mediaW = pvImg.naturalWidth;
+        previewState.mediaH = pvImg.naturalHeight;
+      }
+    } else {
+      pvImg.removeAttribute("src");
+      pvImg.style.display = "none";
+      pvVid.style.display = "block";
+      pvVid.src = opts.url;
+      try { pvVid.load(); } catch (e) {}
+      safePlay(pvVid);
+    }
+
+    previewModalEl.classList.add("open");
+    layoutPreviewViewport();
+    syncPreviewMediaLayout();
+    requestAnimationFrame(function () {
+      layoutPreviewViewport();
+      syncPreviewMediaLayout();
+    });
+  }
+
+  /* ========================================================================
      UI STAGE + FLOATING CONTROL DOCK
      ======================================================================== */
+  function syncBackdropControlsUi() {
+    var submenuOpen = Boolean(cfg.enabled && cfg.bgSubmenuOpen);
+    var btnExpand = document.getElementById("p3r-btn-bg-expand");
+    if (btnExpand) {
+      btnExpand.disabled = !cfg.enabled;
+      btnExpand.setAttribute("aria-expanded", submenuOpen ? "true" : "false");
+      btnExpand.title = tr("bgSubmenuToggle");
+    }
+    var submenu = document.getElementById("p3r-bg-submenu");
+    if (submenu) {
+      submenu.classList.toggle("p3r-bg-collapsed", !submenuOpen);
+      submenu.setAttribute("aria-hidden", submenuOpen ? "false" : "true");
+      try { submenu.inert = !submenuOpen; } catch (e) {}
+    }
+    var chkEnabled = document.getElementById("p3r-chk-enabled");
+    if (chkEnabled) chkEnabled.setAttribute("aria-label", tr("enabled"));
+
+    var isImg = cfg.bgType === "image";
+    var btnImg = document.getElementById("p3r-bg-type-image");
+    var btnVid = document.getElementById("p3r-bg-type-video");
+    if (btnImg) {
+      btnImg.setAttribute("aria-checked", isImg ? "true" : "false");
+      btnImg.tabIndex = isImg ? 0 : -1;
+    }
+    if (btnVid) {
+      btnVid.setAttribute("aria-checked", isImg ? "false" : "true");
+      btnVid.tabIndex = isImg ? -1 : 0;
+    }
+
+    var activeKind = isImg ? "image" : "video";
+    var hasCustom = hasCustomBackdrop(activeKind);
+    var fileName = getCustomMediaName(activeKind);
+
+    var fileLabel = document.getElementById("p3r-bg-file-name");
+    if (fileLabel) {
+      if (hasCustom && fileName) {
+        fileLabel.textContent = tr("bgCurrentPrefix") + fileName;
+        fileLabel.title = fileName;
+      } else {
+        fileLabel.textContent = tr(isImg ? "bgDefaultImage" : "bgDefaultVideo");
+        fileLabel.title = fileLabel.textContent;
+      }
+    }
+
+    var btnPick = document.getElementById("p3r-btn-pick-bg");
+    if (btnPick) {
+      var pickLbl = btnPick.querySelector("span") || btnPick;
+      pickLbl.textContent = tr(
+        isImg ? (hasCustom ? "bgChangeImage" : "bgPickImage") : (hasCustom ? "bgChangeVideo" : "bgPickVideo")
+      );
+    }
+
+    var btnClear = document.getElementById("p3r-btn-clear-bg");
+    if (btnClear) {
+      btnClear.classList.toggle("p3r-bg-hidden", !hasCustom);
+      var clearLbl = btnClear.querySelector("span") || btnClear;
+      clearLbl.textContent = tr(isImg ? "bgClearImage" : "bgResetVideo");
+    }
+
+    var statusEl = document.getElementById("p3r-bg-status");
+    if (statusEl) {
+      if (bgStatusKey) {
+        statusEl.textContent = tr(bgStatusKey);
+        statusEl.setAttribute("data-tone", bgStatusTone || "info");
+        statusEl.classList.remove("p3r-bg-hidden");
+      } else {
+        statusEl.textContent = "";
+        statusEl.classList.add("p3r-bg-hidden");
+      }
+    }
+
+    var btnReplay = document.getElementById("p3r-btn-replay");
+    if (btnReplay) {
+      var replayLbl = btnReplay.querySelector("span") || btnReplay;
+      var useCustomVideo = !isImg && hasCustomBackdrop("video");
+      btnReplay.disabled = isImg;
+      replayLbl.textContent = tr(useCustomVideo ? "replayVideo" : "replay");
+    }
+  }
+
   function syncStateToDom() {
     var html = document.documentElement;
     var stage = document.getElementById("p3r-dsh-stage");
@@ -3262,6 +4504,7 @@
       teardownEffortUi();
     }
     if (!cfg.enabled) {
+      if (previewState) closeBackdropPreview(false);
       if (streamingTimer) {
         clearTimeout(streamingTimer);
         streamingTimer = 0;
@@ -3270,19 +4513,12 @@
     }
     updateMoonHudContent();
     positionOverlayWidgets();
+    syncBackdropState();
 
     if (cfg.enabled) {
-      initVideoLifecycle();
-      if (videoPhase === "loop") {
-        if (loopVid && loopVid.paused) safePlay(loopVid);
-      } else if (videoPhase === "intro" && introVid && introVid.paused) {
-        safePlay(introVid);
-      }
       syncGlassCssVars();
       applyGlassPass();
     } else {
-      if (introVid && !introVid.paused) try { introVid.pause(); } catch (e) {}
-      if (loopVid && !loopVid.paused) try { loopVid.pause(); } catch (e) {}
       clearGlassMarkers();
     }
   }
@@ -3313,6 +4549,12 @@
     stage.id = "p3r-dsh-stage";
     stage.setAttribute("aria-hidden", "true");
 
+    bgImg = document.createElement("img");
+    bgImg.id = "p3r-bg-image";
+    bgImg.className = "p3r-dsh-bg-img";
+    bgImg.alt = "";
+    bgImg.setAttribute("aria-hidden", "true");
+
     loopVid = document.createElement("video");
     loopVid.id = "p3r-vid-loop";
     loopVid.className = "p3r-dsh-vid";
@@ -3328,9 +4570,11 @@
     introVid.playsInline = true;
     introVid.preload = "auto";
 
+    stage.appendChild(bgImg);
     stage.appendChild(loopVid);
     stage.appendChild(introVid);
     document.body.insertBefore(stage, document.body.firstChild);
+    ensureVideoListeners();
 
     // Outlined Bleeding P3R Architectural Watermark Layer (toggleable)
     var wm = document.createElement("div");
@@ -3345,7 +4589,39 @@
     dock.innerHTML =
       '<div id="p3r-dsh-card">' +
       '  <div class="p3r-card-head"><span>P3R // RELOAD</span><span class="p3r-card-tag"><span>TACTICS</span></span></div>' +
-      buildSwitchRow("enabled", "p3r-chk-enabled") +
+      '  <div class="p3r-master-group">' +
+      '    <div class="p3r-row p3r-row-master">' +
+      '      <button type="button" class="p3r-master-expand" id="p3r-btn-bg-expand" aria-expanded="false" aria-controls="p3r-bg-submenu" title="' + tr("bgSubmenuToggle") + '">' +
+      '        <span class="p3r-chevron" aria-hidden="true">▸</span>' +
+      '        <span class="p3r-row-text">' +
+      '          <span class="p3r-row-title" data-p3r-i18n="enabled">' + tr("enabled") + '</span>' +
+      '          <span class="p3r-row-sub" data-p3r-i18n="enabledSub">' + tr("enabledSub") + '</span>' +
+      '        </span>' +
+      '      </button>' +
+      '      <label class="p3r-switch"><input type="checkbox" id="p3r-chk-enabled" aria-label="' + tr("enabled") + '"><span class="p3r-switch-track"></span></label>' +
+      '    </div>' +
+      '    <div class="p3r-bg-submenu p3r-bg-collapsed" id="p3r-bg-submenu" aria-hidden="true">' +
+      '      <div class="p3r-bg-submenu-inner">' +
+      '        <div id="p3r-bg-source">' +
+      '          <div class="p3r-bg-head"><span id="p3r-bg-type-label" data-p3r-i18n="bgType">' + tr("bgType") + '</span></div>' +
+      '          <div class="p3r-bg-seg" id="p3r-bg-type-group" role="radiogroup" aria-labelledby="p3r-bg-type-label">' +
+      '            <button type="button" class="p3r-bg-seg-btn" id="p3r-bg-type-image" role="radio" aria-checked="false"><span data-p3r-i18n="bgTypeImage">' + tr("bgTypeImage") + '</span></button>' +
+      '            <button type="button" class="p3r-bg-seg-btn" id="p3r-bg-type-video" role="radio" aria-checked="true"><span data-p3r-i18n="bgTypeVideo">' + tr("bgTypeVideo") + '</span></button>' +
+      '          </div>' +
+      '          <div class="p3r-bg-file" id="p3r-bg-file-name"></div>' +
+      '          <div class="p3r-bg-actions">' +
+      '            <button type="button" class="p3r-bg-btn" id="p3r-btn-pick-bg"><span></span></button>' +
+      '            <button type="button" class="p3r-bg-btn p3r-bg-btn-clear p3r-bg-hidden" id="p3r-btn-clear-bg"><span></span></button>' +
+      '          </div>' +
+      '          <div class="p3r-bg-actions">' +
+      '            <button type="button" class="p3r-bg-btn p3r-bg-btn-adjust" id="p3r-btn-preview-bg"><span data-p3r-i18n="bgAdjust">' + tr("bgAdjust") + '</span></button>' +
+      '          </div>' +
+      '          <div class="p3r-bg-status p3r-bg-hidden" id="p3r-bg-status" role="status" aria-live="polite"></div>' +
+      '          <input type="file" id="p3r-file-bg" style="display:none">' +
+      '        </div>' +
+      '      </div>' +
+      '    </div>' +
+      '  </div>' +
       buildSwitchRow("chatGlass", "p3r-chk-chat-glass") +
       buildSwitchRow("chatScrim", "p3r-chk-chat-scrim") +
       buildSwitchRow("sidebarGlass", "p3r-chk-sidebar-glass") +
@@ -3364,7 +4640,7 @@
       "  </div>" +
       '  <div class="p3r-btn-row">' +
       '    <button type="button" class="p3r-mini-btn primary" id="p3r-btn-peek"><span>' + tr("peek") + '</span></button>' +
-      '    <button type="button" class="p3r-mini-btn" id="p3r-btn-replay"><span data-p3r-i18n="replay">' + tr("replay") + '</span></button>' +
+      '    <button type="button" class="p3r-mini-btn" id="p3r-btn-replay"><span>' + tr("replay") + '</span></button>' +
       '    <button type="button" class="p3r-mini-btn" id="p3r-btn-reset-pos"><span data-p3r-i18n="resetPos">' + tr("resetPos") + '</span></button>' +
       '    <button type="button" class="p3r-mini-btn" id="p3r-btn-close"><span data-p3r-i18n="close">' + tr("close") + '</span></button>' +
       "  </div>" +
@@ -3439,6 +4715,14 @@
     var card = document.getElementById("p3r-dsh-card");
     var pill = document.getElementById("p3r-dsh-pill");
     var chkEnabled = document.getElementById("p3r-chk-enabled");
+    var btnBgExpand = document.getElementById("p3r-btn-bg-expand");
+    var bgTypeGroup = document.getElementById("p3r-bg-type-group");
+    var btnBgTypeImage = document.getElementById("p3r-bg-type-image");
+    var btnBgTypeVideo = document.getElementById("p3r-bg-type-video");
+    var btnPickBg = document.getElementById("p3r-btn-pick-bg");
+    var btnPreviewBg = document.getElementById("p3r-btn-preview-bg");
+    var btnClearBg = document.getElementById("p3r-btn-clear-bg");
+    var fileBgInput = document.getElementById("p3r-file-bg");
     var chkChatGlass = document.getElementById("p3r-chk-chat-glass");
     var chkChatScrim = document.getElementById("p3r-chk-chat-scrim");
     var chkSidebarGlass = document.getElementById("p3r-chk-sidebar-glass");
@@ -3493,6 +4777,101 @@
       cfg.enabled = chkEnabled.checked;
       saveCfg();
       syncStateToDom();
+    });
+
+    btnBgExpand.addEventListener("click", function () {
+      if (!cfg.enabled) return;
+      cfg.bgSubmenuOpen = !cfg.bgSubmenuOpen;
+      saveCfg();
+      syncBackdropControlsUi();
+    });
+
+    function setBgType(nextType) {
+      var normalized = nextType === "image" ? "image" : "video";
+      if (cfg.bgType === normalized) return;
+      mediaPickGen++;
+      cfg.bgType = normalized;
+      bgStatusKey = "";
+      saveCfg();
+      syncBackdropState();
+    }
+
+    btnBgTypeImage.addEventListener("click", function () {
+      setBgType("image");
+    });
+
+    btnBgTypeVideo.addEventListener("click", function () {
+      setBgType("video");
+    });
+
+    bgTypeGroup.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      var next = cfg.bgType === "image" ? "video" : "image";
+      setBgType(next);
+      var targetBtn = next === "image" ? btnBgTypeImage : btnBgTypeVideo;
+      if (targetBtn && typeof targetBtn.focus === "function") targetBtn.focus();
+    });
+
+    btnPickBg.addEventListener("click", function () {
+      var kind = cfg.bgType === "image" ? "image" : "video";
+      fileBgInput.dataset.pickKind = kind;
+      fileBgInput.accept =
+        kind === "image"
+          ? "image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"
+          : "video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.ogv,.mov,.m4v";
+      fileBgInput.value = "";
+      fileBgInput.click();
+    });
+
+    fileBgInput.addEventListener("change", function () {
+      var f = fileBgInput.files && fileBgInput.files[0];
+      var kind = fileBgInput.dataset.pickKind === "image" ? "image" : "video";
+      fileBgInput.value = "";
+      if (!f) return;
+      prepareBackdropFilePick(f, kind).then(function (res) {
+        if (!res || !res.ok) return;
+        openBackdropPreview({
+          mode: "pick",
+          kind: res.kind,
+          url: res.url,
+          name: res.name,
+          isBuiltIn: false,
+          file: res.file,
+          pickGen: res.pickGen,
+          transform: { x: 0, y: 0, scale: 1 },
+        });
+      });
+    });
+
+    btnPreviewBg.addEventListener("click", function () {
+      if (!cfg.enabled) return;
+      var kind = cfg.bgType === "image" ? "image" : "video";
+      if (kind === "image") {
+        var isCustomImg = Boolean(customMedia.image.url);
+        openBackdropPreview({
+          mode: "adjust",
+          kind: "image",
+          url: isCustomImg ? customMedia.image.url : DEFAULT_IMG_URL,
+          name: isCustomImg ? getCustomMediaName("image") : tr("bgDefaultImage"),
+          isBuiltIn: !isCustomImg,
+          transform: getBgTransform("image"),
+        });
+      } else {
+        var isCustomVid = Boolean(customMedia.video.url);
+        openBackdropPreview({
+          mode: "adjust",
+          kind: "video",
+          url: isCustomVid ? customMedia.video.url : (blobUrls[LOOP_URL] || LOOP_URL),
+          name: isCustomVid ? getCustomMediaName("video") : tr("bgDefaultVideo"),
+          isBuiltIn: !isCustomVid,
+          transform: getBgTransform("video"),
+        });
+      }
+    });
+
+    btnClearBg.addEventListener("click", function () {
+      clearCustomBackdrop(cfg.bgType === "image" ? "image" : "video");
     });
 
     chkChatGlass.addEventListener("change", function () {
@@ -3566,6 +4945,7 @@
     });
 
     btnReplay.addEventListener("click", function () {
+      if (cfg.bgType === "image") return;
       if (!cfg.enabled) {
         cfg.enabled = true;
         chkEnabled.checked = true;
@@ -3587,6 +4967,11 @@
       if (resizeRaf) return;
       resizeRaf = requestAnimationFrame(function () {
         resizeRaf = 0;
+        applyStageBackdropTransform();
+        if (previewState) {
+          layoutPreviewViewport();
+          syncPreviewMediaLayout();
+        }
         if (!isFrameAnimating()) positionOverlayWidgets();
         scheduleGlassPass(false);
       });
@@ -3612,7 +4997,7 @@
         }
         if ((m.addedNodes && m.addedNodes.length > 0) || m.type === "characterData") {
           var mt = m.target && m.target.nodeType === 3 ? m.target.parentElement : m.target;
-          if (mt && mt.closest && (mt.closest("#p3r-dsh-dock") || mt.closest("#p3r-fx-layer") || mt.closest("#p3r-dsh-wallet") || mt.closest("#p3r-dsh-moon") || mt.closest("#p3r-dsh-watermark") || mt.closest("#p3r-dsh-stage") || mt.closest("#p3r-effort-float") || mt.closest("#p3r-effort-canvas") || mt.closest(".p3r-effort-rail") || mt.closest("[data-p3r-brand]"))) continue;
+          if (mt && mt.closest && (mt.closest("#p3r-dsh-dock") || mt.closest("#p3r-bg-preview-modal") || mt.closest("#p3r-fx-layer") || mt.closest("#p3r-dsh-wallet") || mt.closest("#p3r-dsh-moon") || mt.closest("#p3r-dsh-watermark") || mt.closest("#p3r-dsh-stage") || mt.closest("#p3r-effort-float") || mt.closest("#p3r-effort-canvas") || mt.closest(".p3r-effort-rail") || mt.closest("[data-p3r-brand]"))) continue;
           // Fast-path composer model/effort trigger & active effort pane spinner/check updates
           // so switching thinking levels NEVER triggers a 2400-node full-page applyGlassPass scan.
           if (mt && mt.closest) {

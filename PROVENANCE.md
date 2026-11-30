@@ -12,6 +12,7 @@ Visual and video assets under `assets/` are **excluded from the MIT License** an
 |---|---|
 | `index.js`, `src/skin-runtime.js`, `dist/p3r-skin.js`, `scripts/`, `cordis.patch.yml`, `package.json`, `*.md` | **MIT License** (see [`LICENSE`](LICENSE)) |
 | `assets/makoto-avatar.png` (`127×140` RGBA transparent cutout) | **Excluded from MIT**: fan-cut Persona 3 Reload (Makoto Yuki) UI portrait sprite used solely as the plugin control dock trigger icon. Original IP/character design belongs to ATLUS / SEGA. |
+| `assets/default-bg.png` | **Excluded from MIT**: Persona 3 Reload underwater still frame used solely as the default static backdrop wallpaper for personal non-commercial theme rendering. Original IP belongs to ATLUS / SEGA. |
 | `assets/menu-loop-fv2-60fps-h264.mp4`, `assets/menu-loop-h264.mp4`, optional `menu-loop-4k60-h264.mp4` | **Excluded from MIT**: Persona 3 Reload style underwater loop backdrop videos supplied for personal non-commercial theme rendering only; no sublicense or commercial redistribution rights are granted. |
 
 ---
