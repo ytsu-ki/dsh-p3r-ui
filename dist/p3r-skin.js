@@ -1651,6 +1651,16 @@
     }
   }
 
+  var modalRecheckTimer = 0;
+
+  function scheduleModalRecheck() {
+    if (modalRecheckTimer) clearTimeout(modalRecheckTimer);
+    modalRecheckTimer = setTimeout(function () {
+      modalRecheckTimer = 0;
+      syncModalOpenState();
+    }, 260);
+  }
+
   function syncModalOpenState() {
     var html = document.documentElement;
     if (!cfg.enabled) {
@@ -1661,9 +1671,24 @@
     var hasModal = false;
     for (var i = 0; i < dialogs.length; i++) {
       var d = dialogs[i];
-      if (!d || d.hasAttribute("hidden") || d.getAttribute("aria-hidden") === "true") continue;
+      if (
+        !d ||
+        d.hasAttribute("hidden") ||
+        d.getAttribute("aria-hidden") === "true" ||
+        d.getAttribute("data-state") === "closed" ||
+        d.inert
+      ) {
+        continue;
+      }
+      if (d.closest && d.closest("[hidden], [aria-hidden='true'], [inert], [data-state='closed']")) {
+        continue;
+      }
       var cs = getComputedStyle(d);
-      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
+      if (typeof d.getBoundingClientRect === "function") {
+        var rect = d.getBoundingClientRect();
+        if (rect && rect.width === 0 && rect.height === 0) continue;
+      }
       hasModal = true;
       break;
     }
@@ -1671,6 +1696,10 @@
   }
 
   function clearGlassMarkers() {
+    if (modalRecheckTimer) {
+      clearTimeout(modalRecheckTimer);
+      modalRecheckTimer = 0;
+    }
     document.documentElement.classList.remove("p3r-modal-open", "p3r-streaming");
     var marked = document.querySelectorAll("[data-p3r-region]");
     for (var i = 0; i < marked.length; i++) {
@@ -2052,6 +2081,9 @@
       "pointerdown",
       function (e) {
         if (!cfg.enabled) return;
+        if (document.documentElement.classList.contains("p3r-modal-open")) {
+          scheduleModalRecheck();
+        }
         var t = resolveFxTarget(e.target);
         if (!t) return;
         if (cfg.btnFx) {
@@ -2096,6 +2128,9 @@
             }
             syncStateToDom();
             return;
+          }
+          if (document.documentElement.classList.contains("p3r-modal-open")) {
+            scheduleModalRecheck();
           }
         }
         if (!cfg.enabled) return;
@@ -5230,11 +5265,31 @@
     });
 
     var localeTimer = 0;
+    function isPluginOwnNode(node) {
+      var el = node && node.nodeType === 3 ? node.parentElement : node;
+      return Boolean(
+        el &&
+          el.closest &&
+          (el.closest("#p3r-dsh-dock") ||
+            el.closest("#p3r-bg-preview-modal") ||
+            el.closest("#p3r-fx-layer") ||
+            el.closest("#p3r-dsh-wallet") ||
+            el.closest("#p3r-dsh-moon") ||
+            el.closest("#p3r-dsh-watermark") ||
+            el.closest("#p3r-dsh-stage") ||
+            el.closest("#p3r-effort-float") ||
+            el.closest("#p3r-effort-canvas") ||
+            el.closest(".p3r-effort-rail") ||
+            el.closest("[data-p3r-brand]"))
+      );
+    }
     var observer = new MutationObserver(function (mutations) {
       var needsPass = false;
       var animEnded = false;
+      var modalDirty = false;
       var localeDirty = false;
       var domLocaleDirty = false;
+      var wasModalOpen = document.documentElement.classList.contains("p3r-modal-open");
       for (var i = 0; i < mutations.length; i++) {
         var m = mutations[i];
         if (m.type === "attributes") {
@@ -5244,12 +5299,39 @@
             if (m.attributeName === "lang") localeDirty = true;
           } else if (m.attributeName === "data-animating") {
             if (!m.target.hasAttribute("data-animating")) animEnded = true;
+          } else if (!isPluginOwnNode(m.target)) {
+            if (
+              wasModalOpen ||
+              (m.target &&
+                m.target.matches &&
+                m.target.matches("[role='dialog'], [role='alertdialog']"))
+            ) {
+              modalDirty = true;
+            }
           }
           continue;
         }
+        if (m.type === "childList" && m.removedNodes && m.removedNodes.length > 0 && !isPluginOwnNode(m.target)) {
+          if (wasModalOpen) {
+            modalDirty = true;
+          } else {
+            for (var r = 0; r < m.removedNodes.length; r++) {
+              var rn = m.removedNodes[r];
+              if (
+                rn &&
+                rn.nodeType === 1 &&
+                ((rn.matches && rn.matches("[role='dialog'], [role='alertdialog']")) ||
+                  (rn.querySelector && rn.querySelector("[role='dialog'], [role='alertdialog']")))
+              ) {
+                modalDirty = true;
+                break;
+              }
+            }
+          }
+        }
         if ((m.addedNodes && m.addedNodes.length > 0) || m.type === "characterData") {
           var mt = m.target && m.target.nodeType === 3 ? m.target.parentElement : m.target;
-          if (mt && mt.closest && (mt.closest("#p3r-dsh-dock") || mt.closest("#p3r-bg-preview-modal") || mt.closest("#p3r-fx-layer") || mt.closest("#p3r-dsh-wallet") || mt.closest("#p3r-dsh-moon") || mt.closest("#p3r-dsh-watermark") || mt.closest("#p3r-dsh-stage") || mt.closest("#p3r-effort-float") || mt.closest("#p3r-effort-canvas") || mt.closest(".p3r-effort-rail") || mt.closest("[data-p3r-brand]"))) continue;
+          if (isPluginOwnNode(mt)) continue;
           // Fast-path composer model/effort trigger & active effort pane spinner/check updates
           // so switching thinking levels NEVER triggers a 2400-node full-page applyGlassPass scan.
           if (mt && mt.closest) {
@@ -5296,6 +5378,12 @@
           applyI18n(false);
         }, 500);
       }
+      if (modalDirty) {
+        syncModalOpenState();
+        if (document.documentElement.classList.contains("p3r-modal-open")) {
+          scheduleModalRecheck();
+        }
+      }
       if (animEnded) {
         if (glassTimer) {
           clearTimeout(glassTimer);
@@ -5314,7 +5402,7 @@
     });
     observer.observe(document.body, {
       attributes: true,
-      attributeFilter: ["class", "data-ds-dark-theme", "data-animating"],
+      attributeFilter: ["class", "data-ds-dark-theme", "data-animating", "hidden", "aria-hidden", "data-state", "open", "inert"],
       childList: true,
       characterData: true,
       subtree: true,

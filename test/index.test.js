@@ -1004,3 +1004,73 @@ test('backdrop engine validates files, switches image/video modes, persists to I
   env.api.syncBackdropState();
   assert.equal(env.loopEl.paused, true);
 });
+
+test('syncModalOpenState clears p3r-modal-open when dialogs close, hide, fade out, or unmount', () => {
+  const src = readFileSync(new URL('../src/skin-runtime.js', import.meta.url), 'utf8');
+  assert.equal(src.includes('m.removedNodes'), true, 'MutationObserver must track removedNodes so closing dialogs clear p3r-modal-open');
+  assert.equal(src.includes('"data-state"'), true, 'MutationObserver must observe dialog closed state attributes');
+
+  const startMark = 'var modalRecheckTimer = 0;';
+  const endMark = 'function clearGlassMarkers()';
+  const startIdx = src.indexOf(startMark);
+  const endIdx = src.indexOf(endMark);
+  assert.ok(startIdx > 0 && endIdx > startIdx);
+  const snippet = src.slice(startIdx, endIdx);
+
+  const classes = new Set();
+  let activeDialogs = [];
+  const fakeDoc = {
+    documentElement: {
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, on) { if (on) classes.add(c); else classes.delete(c); },
+        contains(c) { return classes.has(c); },
+      },
+    },
+    querySelectorAll() { return activeDialogs; },
+  };
+  const makeDialog = (opts = {}) => ({
+    inert: Boolean(opts.inert),
+    _attrs: opts.attrs || {},
+    _closestHidden: Boolean(opts.closestHidden),
+    _style: Object.assign({ display: 'block', visibility: 'visible', opacity: '1' }, opts.style || {}),
+    _rect: opts.rect || { width: 520, height: 400 },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
+    closest() { return this._closestHidden ? {} : null; },
+    getBoundingClientRect() { return this._rect; },
+  });
+
+  const cfg = { enabled: true };
+  const fn = new Function(
+    'document',
+    'cfg',
+    'getComputedStyle',
+    'setTimeout',
+    'clearTimeout',
+    snippet + '\nreturn { syncModalOpenState };'
+  );
+  const { syncModalOpenState } = fn(fakeDoc, cfg, (el) => el._style, setTimeout, clearTimeout);
+
+  // Visible account settings dialog -> marks p3r-modal-open
+  activeDialogs = [makeDialog()];
+  syncModalOpenState();
+  assert.equal(classes.has('p3r-modal-open'), true);
+
+  // Unmounted dialog (removedNodes) -> clears p3r-modal-open
+  activeDialogs = [];
+  syncModalOpenState();
+  assert.equal(classes.has('p3r-modal-open'), false);
+
+  // Closed dialog left mounted via data-state="closed", inert, hidden ancestor, opacity:0, or 0x0 rect -> stays false
+  activeDialogs = [
+    makeDialog({ attrs: { 'data-state': 'closed' } }),
+    makeDialog({ inert: true }),
+    makeDialog({ closestHidden: true }),
+    makeDialog({ style: { opacity: '0' } }),
+    makeDialog({ rect: { width: 0, height: 0 } }),
+  ];
+  syncModalOpenState();
+  assert.equal(classes.has('p3r-modal-open'), false);
+});
