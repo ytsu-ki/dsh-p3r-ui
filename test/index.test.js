@@ -629,6 +629,17 @@ test('skin runtime renames master toggle with clear subtitle and wires custom ba
   assert.equal(src.includes('p3r-bg-preview-modal'), true);
   assert.equal(src.includes('p3r-btn-preview-bg'), true);
   assert.equal(src.includes('p3r-pv-viewport'), true);
+  assert.equal(src.includes('--p3r-font-display'), true);
+  assert.equal(src.includes('--p3r-font-ui'), true);
+  assert.equal(src.includes('font-size:8.5px'), false, 'sub-10px moon sub-label must be upgraded');
+  assert.equal(src.includes('p3r-sec-title'), true, 'dock switches must be visually grouped');
+  assert.equal(src.includes('p3r-bg-thumb-img'), true, 'submenu must render inline live backdrop thumbnail');
+  assert.equal(src.includes('p3r-chk-wallet-hud'), true, 'wallet HUD must have an independent toggle');
+  assert.equal(src.includes('data-p3r-latest'), true, 'DEEPSEEK // TALK ribbon should scope to latest assistant bubble');
+  assert.equal(src.includes('needsEdgeGuard'), true, 'sidebar must guard contrast at low opacity without scrim');
+  assert.equal(src.includes('syncRangeFill'), true, 'range sliders must sync cyan energy fill');
+  assert.equal(src.includes('p3r-pv-preset-right'), true, 'preview modal must expose sidebar-clearing framing preset');
+  assert.equal(src.includes('p3r-pv-toggle-guides'), true, 'preview modal must allow toggling workspace guides');
 });
 
 test('backdrop engine validates files, switches image/video modes, persists to IndexedDB, and falls back safely', async () => {
@@ -869,7 +880,7 @@ test('backdrop engine validates files, switches image/video modes, persists to I
       () => { saveCalls++; },
       '/p3r-skin/loop.mp4',
       '/p3r-skin/intro.mp4',
-      '/p3r-skin/default-bg.png?v=1',
+      '/p3r-skin/default-bg.png?v=2',
       '/p3r-skin/boot-state',
       0.92,
       () => {}
@@ -950,7 +961,7 @@ test('backdrop engine validates files, switches image/video modes, persists to I
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(staleEnv.cfg.bgCustomImageName, '');
   assert.equal(staleEnv.imgEl.style.display, 'block');
-  assert.equal(staleEnv.imgEl.src, '/p3r-skin/default-bg.png?v=1');
+  assert.equal(staleEnv.imgEl.src, '/p3r-skin/default-bg.png?v=2');
   assert.equal(staleEnv.imgEl.classList.contains('p3r-custom-media'), false);
 
   // 8. Preview framing layout math: built-in left-center anchor, portrait cover height, custom pan & zoom clamp
@@ -982,7 +993,7 @@ test('backdrop engine validates files, switches image/video modes, persists to I
   previewEnv.api.clearCustomBackdrop('image');
   assert.equal(previewEnv.cfg.bgCustomImageName, '');
   assert.deepEqual(previewEnv.cfg.bgTransform.image, { x: 0, y: 0, scale: 1 });
-  assert.equal(previewEnv.imgEl.src, '/p3r-skin/default-bg.png?v=1');
+  assert.equal(previewEnv.imgEl.src, '/p3r-skin/default-bg.png?v=2');
 
   // 10. Disabling master switch pauses active video and never fetches when started disabled
   const disabledEnv = mountEngine({ cfgInit: { enabled: false, bgType: 'video' } });

@@ -57,7 +57,7 @@ dsh plugin --profile web add dsh-p3r-ui
 
 或直接安装 GitHub Release 预构建包（内置已构建的 `dist/p3r-skin.js`，免额外构建步骤）：
 ```sh
-dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.2.0.tgz
+dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.3.0.tgz
 ```
 
 安装完成后，请重启 DSH（macOS 桌面端使用 `Cmd + Q` 完全退出后重新打开，或重启 `dsh web`）以加载新增静态路由与注入脚本。
@@ -93,13 +93,13 @@ dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/re
 
 点击右上角 **结城理头像图标** 可展开 / 收起 `P3R // RELOAD` 设置卡片：
 
-- **启用自定义背景**（副标题：*关闭后恢复应用默认外观*）：总开关；关闭后立即恢复 DSH 原生外观与原生思考等级列表，无需重启。点击左侧展开箭头可收拉背景来源子菜单：
-  - **背景类型（静态图片 / 动态视频）与本地文件选择器**：静态图片模式默认显示内置 `结城理落水 4K 静帧`（`/p3r-skin/default-bg.png`），动态视频模式默认播放 P3R 水下循环视频；均支持选择本地图片/视频并一键恢复默认。
-  - **预览与调整位置/大小**：选择新本地文件后自动弹出（也可随时点击子菜单按钮打开），支持等比视口预览、侧栏参考线、鼠标拖拽平移、滚轮/滑块缩放（`30%–300%`）与一键重置。
+- **启用自定义背景**（副标题：*关闭后恢复应用默认外观*）：总开关；关闭后立即恢复 DSH 原生外观与原生思考等级列表，无需重启。点击左侧展开箭头可收拉一体化背景来源子菜单：
+  - **背景类型（静态图片 / 动态视频）与缩略图预览卡**：静态图片模式默认显示内置 `结城理水下循环静帧`（`/p3r-skin/default-bg.png`），动态视频模式默认播放 P3R 水下循环视频；支持选择本地图片/视频并一键恢复默认。
+  - **预览与调整位置/大小**：选择新本地文件后自动弹出（也可随时点击缩略图预览卡打开），支持等比视口预览、可开关的界面参考线（侧栏 + 会话区 + 输入框）、快捷构图预设（`还原默认` / `避让侧栏` / `特写 125%`）、鼠标拖拽平移与滚轮/滑块缩放（`30%–300%`）。
 - **会话区毛玻璃** / **主区深蓝护眼衬底**：控制中间对话区的透明毛玻璃与深蓝可读性衬底。
-- **左侧菜单毛玻璃** / **侧栏深蓝护眼衬底**：控制左侧导航栏的透明毛玻璃与深蓝衬底。
+- **左侧菜单毛玻璃** / **侧栏深蓝护眼衬底**：控制左侧导航栏的透明毛玻璃与深蓝衬底（关闭衬底且低透明时自动启用柔和左缘对比度保护）。
+- **P3R 月相与状态 HUD** / **P3R 余额悬浮卡** / **P3R 出界建筑水印**：独立开关顶部实时月相 / 流式同步 HUD、可拖拽余额卡与底层出血 `RELOAD` 建筑水印。
 - **P3R 按键/菜单动效** / **P3R 按键音效**：控制点击棱角光爆、思考等级粒子滑轨与 Web Audio 合成音效。
-- **P3R 出血水印** / **月相状态栏**：独立开关底层出血 `RELOAD` 建筑水印与顶部实时月相 / 流式同步 HUD。
 - **毛玻璃透明度**（`0%`–`92%`）与 **模糊强度**（`0px`–`24px`）：实时拖动调整。
 - **全景预览**：临时淡出界面层以预览完整背景画面。
 - **重播落水**：重播落水入场过渡（若有开场视频）或重置背景播放进度。
@@ -185,7 +185,7 @@ dsh plugin --profile web add dsh-p3r-ui
 
 Or directly from the GitHub Release tarball (pre-built `dist/p3r-skin.js`, no build step required):
 ```sh
-dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.2.0.tgz
+dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.3.0.tgz
 ```
 
 Restart DSH (`Cmd + Q` and reopen on macOS Desktop, or restart `dsh web`) to activate the routes and runtime script.
