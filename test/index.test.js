@@ -1074,3 +1074,144 @@ test('syncModalOpenState clears p3r-modal-open when dialogs close, hide, fade ou
   syncModalOpenState();
   assert.equal(classes.has('p3r-modal-open'), false);
 });
+
+test('header text-shadow rules do not leak into arbitrary nested panels, popovers, or subpages', () => {
+  const src = readFileSync(new URL('../src/skin-runtime.js', import.meta.url), 'utf8');
+  assert.equal(
+    src.includes("header [class*='_titleRow'] :is(span,a,div,h1,h2,h3)"),
+    false,
+    'must not apply header text-shadow to arbitrary descendant divs/spans under _titleRow'
+  );
+  assert.equal(
+    src.includes("html.p3r-skin-on [class*='_root'] [class*='_crumb'],"),
+    false,
+    'must not match bare _crumb outside header[_header] under any _root component'
+  );
+  assert.equal(
+    src.includes("header[class*='_header'] [class*='_titleRow']>:is(span,a,h1,h2,h3)"),
+    true,
+    'should restrict _titleRow text styling to direct title elements inside header[_header]'
+  );
+  assert.equal(
+    src.includes("[class*='_pageBody'],[class*='_pageScroll'],[data-dockkit-host='dock']):not(#p3r-dsh-card):not(#p3r-bg-preview-dialog){text-shadow:none}"),
+    true,
+    'should reset inherited text-shadow on dialogs, popovers, subpages, and dock hosts'
+  );
+});
+
+test('skin runtime guards against font ghosting, 3D backface bleed, sub-10px board text, and restores watermark/independent toggles', () => {
+  const src = readFileSync(new URL('../src/skin-runtime.js', import.meta.url), 'utf8');
+  // 1. No sub-10px illegible font sizes on hanging board
+  assert.equal(/font-size:(?:[0-9]\.[0-9]|[0-9])px\b/.test(src), false, 'all UI font sizes must be >= 10px');
+  // 2. Preserves intentional P3R A/B/C sidebar triangle optical color-split effect (SVG white+pink polygon + mix-blend-mode:screen)
+  assert.equal(src.includes('mix-blend-mode:screen'), true, 'sidebar rows must preserve intentional P3R optical red-black triangle split');
+  assert.equal(src.includes("data-p3r-tri='a'"), true);
+  assert.equal(src.includes("data-p3r-tri='c'"), true);
+  // 3. 3D board separates front/back in Z space, drops perspective-flattening filter, and culls backfaces at 90deg
+  assert.equal(src.includes('translateZ(1.5px)'), true, '3D board faces must be separated in Z space');
+  assert.equal(src.includes('var showFront = Math.cos(rad) >= 0;'), true, '3D board must cull hidden face visibility at 90deg');
+  assert.equal(/\.p3r-board-scene\{[^}]*filter:drop-shadow/.test(src), false, 'perspective container must not carry filter:drop-shadow');
+  // 4. Hover/active English tags clear dark text-shadow and keep font-style:normal to prevent double slant
+  assert.equal(src.includes('text-shadow:none!important;font-style:normal!important'), true);
+  assert.equal(src.includes(":has(>.p3r-brand-wordmark){font-size:0!important"), true, 'brand lockup must hide raw text nodes inside _brandName');
+  // 5. Watermark and independent HUD switches are wired
+  assert.equal(src.includes('p3r-chk-moon-hud'), true);
+  assert.equal(src.includes('p3r-chk-wallet-hud'), true);
+  assert.equal(src.includes('p3r-chk-watermark'), true);
+  assert.equal(src.includes('<div class="p3r-wm-word">RELOAD</div>'), true);
+  // 6. Inline effort menu tracks choice signature & listener cleanup
+  assert.equal(src.includes('data-p3r-effort-sig'), true);
+  assert.equal(src.includes('inlineEffortCleanups'), true);
+});
+
+test('index.js prevents duplicate 337KB injection when both tapIndex and webserver/index-inject run', () => {
+  const host = createFakeHost();
+  apply(host.ctx);
+
+  // Case A: tapIndex runs first in the same tick, then webserver/index-inject fires
+  const tappedHtml = host.tapIndexListeners[0]('<html><body>hello</body></html>');
+  assert.equal(tappedHtml.includes('__P3R_DSH_SKIN_INSTALLED__'), true);
+  const table1 = [];
+  host.injectListeners[0](table1);
+  assert.equal(table1.length, 0, 'index-inject must skip in the same tick after tapIndex already injected');
+
+  // Case B: Once index-inject is known active, subsequent requests inject via index-inject and tapIndex skips
+  return new Promise((resolve) => queueMicrotask(resolve)).then(() => {
+    const table2 = [];
+    host.injectListeners[0](table2);
+    assert.equal(table2.length, 1);
+    const html2 = '<html><body>second</body></html>';
+    assert.equal(host.tapIndexListeners[0](html2), html2, 'tapIndex must skip once webserver/index-inject handles injection');
+    host.dispose();
+  });
+});
+
+test('locale-bridge mounts effort bridge even without locale service and refreshes default label on locale switch', () => {
+  const code = readFileSync(new URL('../client/locale-bridge.js', import.meta.url), 'utf8');
+  let registeredModule = null;
+  const dispatched = [];
+  const fakeWindow = {
+    __ModuleLoader__: { load(mod) { registeredModule = mod; } },
+    dispatchEvent(ev) { dispatched.push(ev); },
+  };
+  const FakeCustomEvent = function (type, init) {
+    this.type = type;
+    this.detail = init && init.detail;
+  };
+  new Function('window', 'CustomEvent', code)(fakeWindow, FakeCustomEvent);
+  const exportsObj = registeredModule.factory();
+
+  const dir = {
+    store: {
+      getSnapshot: () => ({
+        current: { provider: 'deepseek', model: 'm1' },
+        groups: [{ id: 'deepseek', models: [{ id: 'm1', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] } }] }],
+        status: 'ready',
+      }),
+      subscribe: () => () => {},
+    },
+  };
+
+  // 1. Missing ctx.locale still mounts __P3R_DSH_EFFORT__
+  const cleanups1 = [];
+  exportsObj.apply({
+    inject(_deps, cb) {
+      cb({
+        uiSession: { adapter: { current: { getSnapshot: () => ({ key: 's1' }), subscribe: () => () => {} } } },
+        modelDirectories: { directoryFor: () => dir },
+        effect(fn) { cleanups1.push(fn()); },
+      });
+    },
+  });
+  assert.ok(fakeWindow.__P3R_DSH_EFFORT__, 'effort bridge must mount even when ctx.locale is absent');
+  assert.equal(fakeWindow.__P3R_DSH_EFFORT__.getSnapshot().choices[0].label, 'Default');
+  for (const c of cleanups1) c();
+
+  // 2. Switching locale re-emits effort snapshot with updated translated default label
+  let activeLoc = 'en';
+  let locSub = null;
+  const cleanups2 = [];
+  exportsObj.apply({
+    locale: {
+      getSnapshot: () => ({ active: activeLoc }),
+      subscribe(cb) { locSub = cb; return () => {}; },
+      translate: (_ns, key) => (key === 'effort.providerDefault' ? (activeLoc === 'zh' ? '默认' : 'Default') : key),
+    },
+    effect(fn) { cleanups2.push(fn()); },
+    inject(_deps, cb) {
+      cb({
+        uiSession: { adapter: { current: { getSnapshot: () => ({ key: 's1' }), subscribe: () => () => {} } } },
+        modelDirectories: { directoryFor: () => dir },
+        effect(fn) { cleanups2.push(fn()); },
+      });
+    },
+  });
+  assert.equal(fakeWindow.__P3R_DSH_EFFORT__.getSnapshot().choices[0].label, 'Default');
+  dispatched.length = 0;
+  activeLoc = 'zh';
+  locSub();
+  const effortEvt = dispatched.find((e) => e.type === 'p3r-dsh-effort-change');
+  assert.ok(effortEvt, 'locale switch must re-emit p3r-dsh-effort-change');
+  assert.equal(effortEvt.detail.choices[0].label, '默认');
+  for (const c of cleanups2) c();
+});

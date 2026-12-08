@@ -15,57 +15,62 @@
 
       exports.apply = function apply(ctx) {
         var localeService = ctx && ctx.locale;
-        if (!localeService || typeof localeService.getSnapshot !== 'function') return;
+        var onLocaleChangedForEffort = null;
 
-        function readActive() {
-          try {
-            var snap = localeService.getSnapshot();
-            return snap && typeof snap.active === 'string' ? snap.active : '';
-          } catch {
-            return '';
-          }
-        }
-
-        var published = null;
-
-        function publish() {
-          var active = readActive();
-          published = {
-            active: active,
-            get: readActive,
-          };
-          window.__P3R_DSH_LOCALE__ = published;
-          try {
-            window.dispatchEvent(new CustomEvent('p3r-dsh-locale-change', { detail: { locale: active } }));
-          } catch {}
-        }
-
-        function cleanup(unsub) {
-          try {
-            if (typeof unsub === 'function') unsub();
-          } catch {}
-          if (published && window.__P3R_DSH_LOCALE__ === published) {
+        if (localeService && typeof localeService.getSnapshot === 'function') {
+          function readActive() {
             try {
-              delete window.__P3R_DSH_LOCALE__;
+              var snap = localeService.getSnapshot();
+              return snap && typeof snap.active === 'string' ? snap.active : '';
             } catch {
-              window.__P3R_DSH_LOCALE__ = undefined;
+              return '';
             }
           }
-        }
 
-        publish();
+          var published = null;
 
-        var unsub = typeof localeService.subscribe === 'function' ? localeService.subscribe(publish) : null;
-        if (typeof ctx.effect === 'function') {
-          ctx.effect(function () {
-            return function () {
-              cleanup(unsub);
+          function publish() {
+            var active = readActive();
+            published = {
+              active: active,
+              get: readActive,
             };
-          }, 'dsh-p3r-ui: locale bridge');
-        } else if (typeof ctx.on === 'function') {
-          ctx.on('dispose', function () {
-            cleanup(unsub);
-          });
+            window.__P3R_DSH_LOCALE__ = published;
+            try {
+              window.dispatchEvent(new CustomEvent('p3r-dsh-locale-change', { detail: { locale: active } }));
+            } catch {}
+            if (typeof onLocaleChangedForEffort === 'function') {
+              onLocaleChangedForEffort();
+            }
+          }
+
+          function cleanup(unsub) {
+            try {
+              if (typeof unsub === 'function') unsub();
+            } catch {}
+            if (published && window.__P3R_DSH_LOCALE__ === published) {
+              try {
+                delete window.__P3R_DSH_LOCALE__;
+              } catch {
+                window.__P3R_DSH_LOCALE__ = undefined;
+              }
+            }
+          }
+
+          publish();
+
+          var unsub = typeof localeService.subscribe === 'function' ? localeService.subscribe(publish) : null;
+          if (typeof ctx.effect === 'function') {
+            ctx.effect(function () {
+              return function () {
+                cleanup(unsub);
+              };
+            }, 'dsh-p3r-ui: locale bridge');
+          } else if (typeof ctx.on === 'function') {
+            ctx.on('dispose', function () {
+              cleanup(unsub);
+            });
+          }
         }
 
         // Optional thinking-effort bridge over DSH's native ModelDirectoryResolver & UiSession.
@@ -84,7 +89,7 @@
 
             function resolveDefaultLabel() {
               try {
-                if (typeof localeService.translate === 'function') {
+                if (localeService && typeof localeService.translate === 'function') {
                   var translated = localeService.translate('model', 'effort.providerDefault');
                   if (translated && translated !== 'effort.providerDefault') return translated;
                 }
@@ -231,6 +236,7 @@
             };
 
             window.__P3R_DSH_EFFORT__ = effortBridge;
+            onLocaleChangedForEffort = emitEffortChange;
             attachActiveSession();
 
             var unsubCurrent = typeof currentBinding.subscribe === 'function'
@@ -238,6 +244,9 @@
               : null;
 
             function cleanupEffort() {
+              if (onLocaleChangedForEffort === emitEffortChange) {
+                onLocaleChangedForEffort = null;
+              }
               if (typeof unsubCurrent === 'function') {
                 try { unsubCurrent(); } catch {}
                 unsubCurrent = null;

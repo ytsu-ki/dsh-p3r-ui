@@ -245,6 +245,7 @@ async function servePng(req, res, filePath) {
 
 const WALLET_CACHE_MS = 12000;
 const WALLET_FORCE_MIN_MS = 3000;
+const WALLET_ERROR_CACHE_MS = 3000;
 const WALLET_UPSTREAM_TIMEOUT_MS = 8000;
 let walletCache = null;
 let walletCacheAt = 0;
@@ -303,10 +304,13 @@ async function readDshwUsageFallback() {
 function readWalletSummary(ctx, force) {
   // `force` only shortens the cache window; it can never trigger more than one
   // upstream balance call per WALLET_FORCE_MIN_MS, and concurrent callers share
-  // a single in-flight lookup.
+  // a single in-flight lookup. Failed lookups use a short negative cache TTL.
   const maxAge = force ? WALLET_FORCE_MIN_MS : WALLET_CACHE_MS;
-  if (walletCache && Date.now() - walletCacheAt < maxAge) {
-    return Promise.resolve(walletCache);
+  if (walletCache) {
+    const ttl = walletCache.ok ? maxAge : Math.min(maxAge, WALLET_ERROR_CACHE_MS);
+    if (Date.now() - walletCacheAt < ttl) {
+      return Promise.resolve(walletCache);
+    }
   }
   if (!walletInflight) {
     walletInflight = loadWalletSummary(ctx).finally(() => {
@@ -355,19 +359,24 @@ async function loadWalletSummary(ctx) {
     return fallback;
   }
 
-  return {
+  const emptySummary = {
     ok: false,
     source: 'none',
     currency: 'CNY',
     totalBalance: null,
     updatedAt: now,
   };
+  walletCache = emptySummary;
+  walletCacheAt = now;
+  return emptySummary;
 }
 
 export function apply(ctx) {
   const bootState = getBootState();
 
   let skinScript = null;
+  let indexInjectHandled = false;
+  let tappedThisTick = false;
   try {
     const text = readFileSync(new URL('./dist/p3r-skin.js', import.meta.url), 'utf8');
     // `</script` would close the inline tag; `<!--` can flip the HTML parser
@@ -378,6 +387,8 @@ export function apply(ctx) {
     skinScript = text;
     const disposeInject = ctx.on('webserver/index-inject', (table) => {
       if (!Array.isArray(table)) return;
+      indexInjectHandled = true;
+      if (tappedThisTick) return;
       if (table.some((row) => row && row.id === 'p3r-dsh-skin-inline')) return;
       table.push({
         id: 'p3r-dsh-skin-inline',
@@ -492,8 +503,12 @@ export function apply(ctx) {
       disposers.push(
         scoped.webServer.tapIndex((html) => {
           try {
-            if (!skinScript || typeof html !== 'string') return html;
+            if (indexInjectHandled || !skinScript || typeof html !== 'string') return html;
             if (html.indexOf('__P3R_DSH_SKIN_INSTALLED__') !== -1) return html;
+            tappedThisTick = true;
+            queueMicrotask(() => {
+              tappedThisTick = false;
+            });
             const tag = '<script>' + skinScript + '</script>';
             // Slice instead of String.replace: a string replacement would expand
             // `$&` / `$'` / `$1` sequences occurring inside the script text.
