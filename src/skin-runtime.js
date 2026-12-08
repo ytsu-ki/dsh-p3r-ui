@@ -3987,8 +3987,15 @@
       board.style.left = clampedX + "px";
       board.style.right = "auto";
     } else {
-      board.style.left = "";
-      board.style.right = "24px";
+      var dockEl = document.getElementById("p3r-dsh-dock");
+      var dockRect = dockEl && typeof dockEl.getBoundingClientRect === "function" ? dockEl.getBoundingClientRect() : null;
+      if (dockRect && dockRect.width > 0 && dockRect.top < 150 && dockRect.right >= vw - 240) {
+        board.style.left = Math.max(12, Math.round(dockRect.left - 192 - 14)) + "px";
+        board.style.right = "auto";
+      } else {
+        board.style.left = "";
+        board.style.right = "24px";
+      }
     }
     var bothActive = Boolean(cfg.moonHud && cfg.walletHud);
     board.classList.toggle("p3r-board-single", !bothActive);
