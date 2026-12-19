@@ -1215,3 +1215,121 @@ test('locale-bridge mounts effort bridge even without locale service and refresh
   assert.equal(effortEvt.detail.choices[0].label, '默认');
   for (const c of cleanups2) c();
 });
+
+test('rejectIfUntrusted accepts live DSH 0.3 admitted peer on non-loopback host, rejects aborted peer and cross-site', () => {
+  const livePeer = { principal: { kind: 'owner' }, signal: { aborted: false } };
+  const abortedPeer = { principal: { kind: 'owner' }, signal: { aborted: true } };
+
+  let res = fakeRes();
+  assert.equal(rejectIfUntrusted({ headers: { host: 'dsh.internal' } }, res, null, livePeer), false);
+  assert.equal(res.status, null);
+
+  res = fakeRes();
+  assert.equal(rejectIfUntrusted({ headers: { host: 'dsh.internal' } }, res, null, abortedPeer), true);
+  assert.equal(res.status, 403);
+
+  for (const site of ['cross-site', 'same-site']) {
+    res = fakeRes();
+    assert.equal(
+      rejectIfUntrusted({ headers: { host: 'dsh.internal', 'sec-fetch-site': site } }, res, null, livePeer),
+      true,
+      site
+    );
+    assert.equal(res.status, 403);
+  }
+});
+
+test('client locale-bridge filters hidden off effort for DeepSeek providers and prefers locale.bind(model)', () => {
+  const code = readFileSync(new URL('../client/locale-bridge.js', import.meta.url), 'utf8');
+  let registeredModule = null;
+  const fakeWindow = {
+    __ModuleLoader__: { load(mod) { registeredModule = mod; } },
+    dispatchEvent() {},
+  };
+  const FakeCustomEvent = function (type, init) {
+    this.type = type;
+    this.detail = init && init.detail;
+  };
+  new Function('window', 'CustomEvent', code)(fakeWindow, FakeCustomEvent);
+  const exportsObj = registeredModule.factory();
+
+  function runCase({ provider, defaultEffort, useBind }) {
+    const dir = {
+      store: {
+        getSnapshot: () => ({
+          current: { provider, model: 'm1', reasoningEffort: defaultEffort },
+          groups: [
+            {
+              id: provider,
+              models: [
+                {
+                  id: 'm1',
+                  reasoning: {
+                    defaultEffort,
+                    efforts: [
+                      { id: 'off', name: 'Off' },
+                      { id: 'low', name: 'Low' },
+                      { id: 'high', name: 'High' },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+          status: 'ready',
+        }),
+        subscribe: () => () => {},
+      },
+    };
+    const cleanups = [];
+    let boundNs = null;
+    const locale = useBind
+      ? {
+          getSnapshot: () => ({ active: 'zh' }),
+          subscribe: () => () => {},
+          bind(ns) {
+            boundNs = ns;
+            return (key) => (ns === 'model' && key === 'effort.providerDefault' ? '默认(bind)' : key);
+          },
+          translate() {
+            throw new Error('translate should not be called when bind is available');
+          },
+        }
+      : {
+          getSnapshot: () => ({ active: 'zh' }),
+          subscribe: () => () => {},
+        };
+    exportsObj.apply({
+      locale,
+      effect(fn) { cleanups.push(fn()); },
+      inject(_deps, cb) {
+        cb({
+          uiSession: { adapter: { current: { getSnapshot: () => ({ key: 's1' }), subscribe: () => () => {} } } },
+          modelDirectories: { directoryFor: () => dir },
+          effect(fn) { cleanups.push(fn()); },
+        });
+      },
+    });
+    const snap = fakeWindow.__P3R_DSH_EFFORT__.getSnapshot();
+    for (const c of cleanups) c();
+    return { snap, boundNs };
+  }
+
+  // 1. deepseek-account hides 'off' when defaultEffort !== 'off', uses locale.bind('model')
+  const c1 = runCase({ provider: 'deepseek-account', defaultEffort: undefined, useBind: true });
+  assert.equal(c1.boundNs, 'model');
+  assert.equal(c1.snap.choices[0].label, '默认(bind)');
+  assert.deepEqual(c1.snap.choices.map((x) => x.effort), [undefined, 'low', 'high']);
+
+  // 2. deepseek-official hides 'off' when defaultEffort is 'high'
+  const c2 = runCase({ provider: 'deepseek-official', defaultEffort: 'high', useBind: false });
+  assert.deepEqual(c2.snap.choices.map((x) => x.effort), ['low', 'high']);
+
+  // 3. deepseek-account retains 'off' when defaultEffort === 'off'
+  const c3 = runCase({ provider: 'deepseek-account', defaultEffort: 'off', useBind: false });
+  assert.deepEqual(c3.snap.choices.map((x) => x.effort), ['off', 'low', 'high']);
+
+  // 4. other providers retain 'off'
+  const c4 = runCase({ provider: 'other-provider', defaultEffort: 'low', useBind: false });
+  assert.deepEqual(c4.snap.choices.map((x) => x.effort), ['off', 'low', 'high']);
+});

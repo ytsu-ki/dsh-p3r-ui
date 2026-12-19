@@ -36,7 +36,7 @@ export function isLoopbackHostHeader(hostHeader) {
   }
 }
 
-export function rejectIfUntrusted(req, res, ctx) {
+export function rejectIfUntrusted(req, res, ctx, peer) {
   const headers = (req && req.headers) || {};
   // The runtime only ever issues same-origin requests (relative URLs), so any
   // other browser-declared relationship ("cross-site" and also "same-site",
@@ -70,6 +70,9 @@ export function rejectIfUntrusted(req, res, ctx) {
       res.end('forbidden');
       return true;
     }
+  }
+  if (peer && typeof peer === 'object' && peer.principal && !(peer.signal && peer.signal.aborted)) {
+    return false;
   }
   if (!isLoopbackHostHeader(headers.host)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -320,6 +323,16 @@ function readWalletSummary(ctx, force) {
   return walletInflight;
 }
 
+function resolveClientVersion(ctx) {
+  try {
+    const cm = ctx && typeof ctx.get === 'function' ? ctx.get('clientModules') : null;
+    const graph = cm && typeof cm.graph === 'function' ? cm.graph() : null;
+    const ver = graph && graph.release && graph.release.version;
+    if (typeof ver === 'string' && ver.trim()) return ver.trim();
+  } catch {}
+  return '0.3.0-rc.4';
+}
+
 async function loadWalletSummary(ctx) {
   const now = Date.now();
 
@@ -327,7 +340,7 @@ async function loadWalletSummary(ctx) {
     const acct = ctx && typeof ctx.get === 'function' ? ctx.get('deepseekAccount') : null;
     if (acct && typeof acct.getBalance === 'function') {
       const clientMeta = {
-        version: '0.2.2-rc.3',
+        version: resolveClientVersion(ctx),
         locale: 'zh-CN',
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       };
@@ -429,8 +442,8 @@ export function apply(ctx) {
       scoped.webServer.register({
         kind: 'exact',
         path: '/p3r-skin/makoto-avatar.png',
-        handler: async (req, res) => {
-          if (rejectIfUntrusted(req, res, ctx)) return;
+        handler: async (req, res, peer) => {
+          if (rejectIfUntrusted(req, res, ctx, peer)) return;
           await servePng(req, res, makotoAvatarPath);
         },
       })
@@ -439,8 +452,8 @@ export function apply(ctx) {
       scoped.webServer.register({
         kind: 'exact',
         path: '/p3r-skin/default-bg.png',
-        handler: async (req, res) => {
-          if (rejectIfUntrusted(req, res, ctx)) return;
+        handler: async (req, res, peer) => {
+          if (rejectIfUntrusted(req, res, ctx, peer)) return;
           await servePng(req, res, defaultBgPath);
         },
       })
@@ -449,8 +462,8 @@ export function apply(ctx) {
       scoped.webServer.register({
         kind: 'exact',
         path: '/p3r-skin/intro.mp4',
-        handler: async (req, res) => {
-          if (rejectIfUntrusted(req, res, ctx)) return;
+        handler: async (req, res, peer) => {
+          if (rejectIfUntrusted(req, res, ctx, peer)) return;
           await serveMp4(req, res, introPath);
         },
       })
@@ -459,8 +472,8 @@ export function apply(ctx) {
       scoped.webServer.register({
         kind: 'exact',
         path: '/p3r-skin/loop.mp4',
-        handler: async (req, res) => {
-          if (rejectIfUntrusted(req, res, ctx)) return;
+        handler: async (req, res, peer) => {
+          if (rejectIfUntrusted(req, res, ctx, peer)) return;
           await serveMp4(req, res, loopPath);
         },
       })
@@ -469,8 +482,8 @@ export function apply(ctx) {
       scoped.webServer.register({
         kind: 'exact',
         path: '/p3r-skin/boot-state',
-        handler: (req, res) => {
-          if (rejectIfUntrusted(req, res, ctx)) return;
+        handler: (req, res, peer) => {
+          if (rejectIfUntrusted(req, res, ctx, peer)) return;
           if (rejectMethod(req, res, ['GET', 'POST'])) return;
           if (String(req.method || 'GET').toUpperCase() === 'POST') {
             bootState.introPlayed = true;
@@ -487,8 +500,8 @@ export function apply(ctx) {
       scoped.webServer.register({
         kind: 'exact',
         path: '/p3r-skin/wallet.json',
-        handler: async (req, res) => {
-          if (rejectIfUntrusted(req, res, ctx)) return;
+        handler: async (req, res, peer) => {
+          if (rejectIfUntrusted(req, res, ctx, peer)) return;
           if (rejectMethod(req, res, ['GET'])) return;
           let force = false;
           try {

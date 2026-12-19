@@ -41,7 +41,7 @@
 
 ## 兼容性与安装方式
 
-- **兼容要求**：DSH `0.2.0-rc.1` – `0.2.x`（`engines.dsh: ">=0.2.0-rc.1 <0.3.0-0"`），Node.js `>= 20`。
+- **兼容要求**：DSH `0.2.0-rc.1` – `0.3.x`（`engines.dsh: ">=0.2.0-rc.1 <0.4.0-0"`），Node.js `>= 20`。
 
 ### 1. 官方 DSH Desktop 桌面端
 在 DeepSeek Harness 桌面端打开 **设置 → 插件**，通过内置插件管理器或 `dshmarket` 插件市场安装，或手动导入 GitHub Release 发布的 `.tgz` 安装包。
@@ -57,7 +57,7 @@ dsh plugin --profile web add dsh-p3r-ui
 
 或直接安装 GitHub Release 预构建包（内置已构建的 `dist/p3r-skin.js`，免额外构建步骤）：
 ```sh
-dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.3.1.tgz
+dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.3.2.tgz
 ```
 
 安装完成后，请重启 DSH（macOS 桌面端使用 `Cmd + Q` 完全退出后重新打开，或重启 `dsh web`）以加载新增静态路由与注入脚本。
@@ -73,7 +73,7 @@ dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/re
 | 涉及能力 / 接口 | 用途 | 严格范围与安全限制 |
 |---|---|---|
 | `webServer`（`ctx.inject(['webServer'])`、`webserver/index-inject`、`tapIndex`） | 向 DSH 页面注入 `dist/p3r-skin.js` 并挂载 `/p3r-skin/*` 本地资源路由。 | 仅注入视觉皮肤脚本（`id: 'p3r-dsh-skin-inline'`）；构建与加载前都会校验脚本非空且不含 `</script` 标签逃逸。 |
-| 本地 HTTP 路由（`/p3r-skin/makoto-avatar.png`、`default-bg.png`、`loop.mp4`、`intro.mp4`、`boot-state`、`wallet.json`） | 提供头像 PNG、默认静态背景 PNG、背景视频流（支持 `Range`）、进程内一次性开场状态与只读余额 JSON。 | 所有接口首行执行 `rejectIfUntrusted(req, res, ctx)`：拒绝 `sec-fetch-site` 不是 `same-origin`/`none` 的浏览器请求（`cross-site` 与 `same-site` 均返回 `403`）、优先调用宿主 `connection.requestRejection(req)` 校验连接可信度，回退检查时仅允许环回主机（`localhost` / `127.0.0.1` / `::1`）。静态资源路径在启动时从固定相对位置解析，不拼接 URL 查询参数，不存在路径穿越风险。 |
+| 本地 HTTP 路由（`/p3r-skin/makoto-avatar.png`、`default-bg.png`、`loop.mp4`、`intro.mp4`、`boot-state`、`wallet.json`） | 提供头像 PNG、默认静态背景 PNG、背景视频流（支持 `Range`）、进程内一次性开场状态与只读余额 JSON。 | 所有接口首行执行 `rejectIfUntrusted(req, res, ctx, peer)`：拒绝 `sec-fetch-site` 不是 `same-origin`/`none` 的浏览器请求（`cross-site` 与 `same-site` 均返回 `403`）、在 DSH `0.2.x` 上优先调用宿主 `connection.requestRejection(req)` 校验连接可信度、在 DSH `0.3.x` 上接受 `webServer` 放行的存活 `peer`（`{ principal, signal }`），回退检查时仅允许环回主机（`localhost` / `127.0.0.1` / `::1`）。静态资源路径在启动时从固定相对位置解析，不拼接 URL 查询参数，不存在路径穿越风险。 |
 | `ctx.get('deepseekAccount')` *（可选）* | 为可拖拽 `current wallet` 挂件显示当前余额。 | 仅调用只读 `acct.getBalance(...)`（8 秒超时，12 秒内存缓存），仅向页面返回 `{ ok, source, currency, normalBalance, bonusBalance, totalBalance, updatedAt }` 数值汇总；**不读取也不透传** Token、Cookie、密钥或账单明细，不触发任何充值或扣费操作。 |
 | `./client` 桥接（`client/locale-bridge.js`，注入 `@deepseek-ai/dsh-client-locale`，可选延迟注入 `uiSession` + `modelDirectories`） | 让设置卡片实时跟随 DSH 界面语言，并将 P3R 思考等级滑轨接入原生 `ModelDirectory` 状态。 | 语言服务仅只读读取 `ctx.locale.getSnapshot().active`；思考等级桥接仅读取当前模型可选档位，并仅在用户显式点击/拖动滑轨时调用 `activeDirectory.select()` 提交目标档位；若宿主无 `modelDirectories` 服务则自动降级。 |
 | `$DSH_HOME/.dshw-usage.json` *（可选只读兜底）* | 当宿主未挂载 `deepseekAccount`（如独立 Web 调试）时读取数值余额。 | 仅以只读方式读取 `$DSH_HOME/.dshw-usage.json` 或 `$DSH_HOME/profiles/desktop/.dshw-usage.json` 中的有限数字字段 `lastBalance` 与 `todayUsage`，忽略其他字段。 |
@@ -169,7 +169,7 @@ A **Persona 3 Reload (Makoto Yuki)** visual UI skin plugin for **DeepSeek Harnes
 
 ## Compatibility & Installation
 
-- **Tested DSH Version**: `0.2.0-rc.1` – `0.2.x` (`engines.dsh: ">=0.2.0-rc.1 <0.3.0-0"`, Node.js `>= 20`).
+- **Tested DSH Version**: `0.2.0-rc.1` – `0.3.x` (`engines.dsh: ">=0.2.0-rc.1 <0.4.0-0"`, Node.js `>= 20`).
 
 ### 1. Official DSH Desktop App
 Open **Settings → Plugins** (`设置 → 插件`) in DeepSeek Harness Desktop and install via the Plugin Manager / Plugin Market (`dshmarket`), or import the Release `.tgz` tarball.
@@ -185,7 +185,7 @@ dsh plugin --profile web add dsh-p3r-ui
 
 Or directly from the GitHub Release tarball (pre-built `dist/p3r-skin.js`, no build step required):
 ```sh
-dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.3.1.tgz
+dsh plugin --profile <your-profile> add https://github.com/ytsu-ki/dsh-p3r-ui/releases/latest/download/dsh-p3r-ui-1.3.2.tgz
 ```
 
 Restart DSH (`Cmd + Q` and reopen on macOS Desktop, or restart `dsh web`) to activate the routes and runtime script.

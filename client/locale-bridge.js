@@ -89,10 +89,14 @@
 
             function resolveDefaultLabel() {
               try {
-                if (localeService && typeof localeService.translate === 'function') {
-                  var translated = localeService.translate('model', 'effort.providerDefault');
-                  if (translated && translated !== 'effort.providerDefault') return translated;
+                var translated = '';
+                if (localeService && typeof localeService.bind === 'function') {
+                  var tModel = localeService.bind('model');
+                  if (typeof tModel === 'function') translated = tModel('effort.providerDefault');
+                } else if (localeService && typeof localeService.translate === 'function') {
+                  translated = localeService.translate('model', 'effort.providerDefault');
                 }
+                if (translated && translated !== 'effort.providerDefault') return translated;
               } catch {}
               return 'Default';
             }
@@ -131,12 +135,14 @@
                   ? activeSel.reasoningEffort
                   : reasoning.defaultEffort;
                 var choices = [];
+                var hidesOff = st.current.provider === 'deepseek-account' || st.current.provider === 'deepseek-official';
                 if (reasoning.defaultEffort === undefined) {
                   choices.push({ key: 'provider-default', effort: undefined, label: resolveDefaultLabel() });
                 }
                 for (var i = 0; i < reasoning.efforts.length; i++) {
                   var lv = reasoning.efforts[i];
                   if (!lv) continue;
+                  if (hidesOff && lv.id === 'off' && lv.id !== reasoning.defaultEffort) continue;
                   choices.push({ key: 'effort:' + lv.id, effort: lv.id, label: lv.name || String(lv.id) });
                 }
                 var activeIndex = -1;
